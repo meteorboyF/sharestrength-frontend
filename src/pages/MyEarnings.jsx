@@ -1,195 +1,139 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Line } from 'react-chartjs-2';
+import { Banknote, Clock, CheckCircle2, Receipt, TrendingUp, Download } from 'lucide-react';
 import api from '../services/api';
-import { ArrowLeft, DollarSign, Calendar, TrendingUp } from 'lucide-react';
+import { moneyAxis } from '../lib/charts';
+import { Button, Card, CardHeader, PageHeader, StatCard, StatusBadge, Avatar, Tabs, EmptyState, Skeleton, money, notify } from '../components/ui';
+
+const RANGES = { '1m': 1, '6m': 6, '1y': 12 };
 
 const MyEarnings = () => {
-    const navigate = useNavigate();
     const [payments, setPayments] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [filterRange, setFilterRange] = useState('1m'); // '1m', '6m', '1y'
-    const [stats, setStats] = useState({
-        total: 0,
-        pending: 0,
-        paid: 0,
-        count: 0
-    });
+    const [filterRange, setFilterRange] = useState('6m');
 
     useEffect(() => {
-        fetchPayments();
+        api.get('/payments')
+            .then(res => setPayments((res.data.data || res.data).slice().sort((a, b) => new Date(b.paid_at || b.created_at) - new Date(a.paid_at || a.created_at))))
+            .catch(err => console.error('Failed to fetch payments:', err))
+            .finally(() => setLoading(false));
     }, []);
 
-    useEffect(() => {
-        calculateStats();
+    const { filtered, stats, chart } = useMemo(() => {
+        const cutoff = new Date();
+        cutoff.setMonth(cutoff.getMonth() - RANGES[filterRange]);
+        const f = payments.filter(p => new Date(p.paid_at || p.created_at) >= cutoff);
+        const sum = (arr) => arr.reduce((s, p) => s + parseFloat(p.amount || 0), 0);
+        const paid = f.filter(p => p.status === 'paid');
+        const hours = f.reduce((s, p) => s + Number(p.hours_worked || 0), 0);
+
+        // Monthly series across the selected range
+        const months = [];
+        const d = new Date();
+        d.setDate(1);
+        for (let i = RANGES[filterRange] - 1; i >= 0; i--) {
+            const m = new Date(d.getFullYear(), d.getMonth() - i, 1);
+            months.push({ key: `${m.getFullYear()}-${m.getMonth()}`, label: m.toLocaleString('en-US', { month: 'short' }), total: 0 });
+        }
+        paid.forEach(p => {
+            const dt = new Date(p.paid_at || p.created_at);
+            const slot = months.find(m => m.key === `${dt.getFullYear()}-${dt.getMonth()}`);
+            if (slot) slot.total += Number(p.amount || 0);
+        });
+
+        return {
+            filtered: f,
+            stats: { total: sum(f), paid: sum(paid), pending: sum(f.filter(p => p.status === 'pending')), count: f.length, hours, perHour: hours ? sum(paid) / hours : 0 },
+            chart: months,
+        };
     }, [payments, filterRange]);
 
-    const fetchPayments = async () => {
-        try {
-            const response = await api.get('/payments');
-            setPayments(response.data.data || response.data);
-        } catch (error) {
-            console.error('Failed to fetch payments:', error);
-        } finally {
-            setLoading(false);
-        }
+    const lineData = {
+        labels: chart.map(m => m.label),
+        datasets: [{
+            label: 'Earned',
+            data: chart.map(m => Math.round(m.total * 100) / 100),
+            borderColor: '#10B981',
+            backgroundColor: (ctx) => {
+                const { chart: c } = ctx;
+                if (!c.chartArea) return 'rgba(16,185,129,.1)';
+                const g = c.ctx.createLinearGradient(0, c.chartArea.top, 0, c.chartArea.bottom);
+                g.addColorStop(0, 'rgba(16,185,129,.28)');
+                g.addColorStop(1, 'rgba(16,185,129,0)');
+                return g;
+            },
+            fill: true, tension: 0.4, pointRadius: 4, pointBackgroundColor: '#fff', pointBorderWidth: 2, borderWidth: 2.5,
+        }],
     };
 
-    const calculateStats = () => {
-        const now = new Date();
-        const cutoff = new Date();
-
-        // Set cutoff date based on filter
-        if (filterRange === '1m') {
-            cutoff.setMonth(now.getMonth() - 1);
-        } else if (filterRange === '6m') {
-            cutoff.setMonth(now.getMonth() - 6);
-        } else if (filterRange === '1y') {
-            cutoff.setFullYear(now.getFullYear() - 1);
-        }
-
-        const filtered = payments.filter(p => {
-            const date = new Date(p.created_at);
-            return date >= cutoff;
-        });
-
-        const total = filtered.reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
-        const pending = filtered
-            .filter(p => p.status === 'pending')
-            .reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
-        const paid = filtered
-            .filter(p => p.status === 'paid')
-            .reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
-
-        setStats({
-            total,
-            pending,
-            paid,
-            count: filtered.length,
-            filteredPayments: filtered
-        });
+    const exportCsv = () => {
+        const rows = [['Date', 'Task', 'Client', 'Hours', 'Rate', 'Amount', 'Status'],
+            ...filtered.map(p => [new Date(p.paid_at || p.created_at).toLocaleDateString(), p.task?.title || '', p.payer?.name || '', p.hours_worked || '', p.hourly_rate || '', p.amount, p.status])];
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' }));
+        a.download = 'sharestrength-earnings.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        notify.success('Earnings exported.');
     };
 
     return (
-        <div className="min-h-screen bg-neutral-light font-sans text-neutral-dark pb-12">
-            {/* Header */}
-            <header className="bg-white shadow-sm sticky top-0 z-40">
-                <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-                    <button
-                        onClick={() => navigate(-1)}
-                        className="flex items-center gap-2 text-neutral-medium hover:text-primary transition"
-                    >
-                        <ArrowLeft size={20} />
-                        <span className="font-medium">Back</span>
-                    </button>
-                    <h1 className="text-xl font-bold text-neutral-darkest">My Earnings</h1>
-                    <div className="w-16"></div> {/* Spacer */}
-                </div>
-            </header>
+        <>
+            <PageHeader eyebrow="HelpMate workspace" title="Earnings" subtitle="Your income, payouts and hours at a glance."
+                actions={<>
+                    <Tabs value={filterRange} onChange={setFilterRange} tabs={[{ value: '1m', label: '1M' }, { value: '6m', label: '6M' }, { value: '1y', label: '1Y' }]} />
+                    <Button variant="secondary" icon={Download} onClick={exportCsv} disabled={!filtered.length}>Export</Button>
+                </>} />
 
-            <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 animate-fade-in-up">
+            <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard label="Paid out" value={loading ? '–' : money(stats.paid)} icon={CheckCircle2} tone="green" />
+                <StatCard label="Pending" value={loading ? '–' : money(stats.pending)} icon={Clock} tone="amber" hint="Waiting for client confirmation" />
+                <StatCard label="Hours worked" value={loading ? '–' : stats.hours.toFixed(1)} icon={TrendingUp} tone="blue" hint={stats.perHour ? `${money(stats.perHour)} avg/hr` : undefined} />
+                <StatCard label="Jobs paid" value={loading ? '–' : stats.count} icon={Receipt} tone="violet" />
+            </div>
 
-                {/* Filter Tabs */}
-                <div className="bg-white rounded-xl p-2 shadow-sm border border-neutral-100 mb-6 flex justify-center max-w-md mx-auto">
-                    {['1m', '6m', '1y'].map((range) => (
-                        <button
-                            key={range}
-                            onClick={() => setFilterRange(range)}
-                            className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition ${filterRange === range
-                                    ? 'bg-primary text-white shadow-md'
-                                    : 'text-neutral-600 hover:bg-neutral-50'
-                                }`}
-                        >
-                            {range === '1m' ? '1 Month' : range === '6m' ? '6 Months' : '1 Year'}
-                        </button>
-                    ))}
-                </div>
+            <Card className="mb-6">
+                <CardHeader title="Earnings over time" subtitle={`Total for this period: ${money(stats.paid)}`} icon={Banknote} />
+                {loading ? <Skeleton className="h-64" /> : <div className="h-64"><Line data={lineData} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${money(c.raw)}` } } }, scales: moneyAxis }} /></div>}
+            </Card>
 
-                {/* Info Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                    {/* Total Earning */}
-                    <div className="bg-white rounded-xl p-6 shadow-sm border border-neutral-100">
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-medium text-neutral-500">Total Earnings</span>
-                            <div className="bg-green-100 p-2 rounded-lg text-green-600">
-                                <DollarSign size={20} />
-                            </div>
-                        </div>
-                        <h3 className="text-3xl font-bold text-neutral-darkest">${stats.total.toFixed(2)}</h3>
-                        <p className="text-xs text-neutral-400 mt-1">In selected period</p>
+            <Card padded={false} className="overflow-hidden">
+                <div className="p-5 sm:p-6"><CardHeader className="!mb-0" title="Payment history" icon={Receipt} /></div>
+                {loading ? (
+                    <div className="space-y-3 px-6 pb-6">{[0, 1, 2].map(i => <Skeleton key={i} className="h-12" />)}</div>
+                ) : filtered.length === 0 ? (
+                    <div className="px-6 pb-6"><EmptyState compact icon={Receipt} title="No payments in this period" description="Complete tasks to start earning." /></div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead className="bg-slate-50/80 text-xs uppercase tracking-wider text-neutral-medium">
+                                <tr>
+                                    <th scope="col" className="px-5 py-3 font-semibold">Task</th>
+                                    <th scope="col" className="hidden px-5 py-3 font-semibold sm:table-cell">Client</th>
+                                    <th scope="col" className="hidden px-5 py-3 font-semibold md:table-cell">Date</th>
+                                    <th scope="col" className="px-5 py-3 font-semibold">Status</th>
+                                    <th scope="col" className="px-5 py-3 text-right font-semibold">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {filtered.map(p => (
+                                    <tr key={p.id} className="hover:bg-slate-50/60">
+                                        <td className="px-5 py-3.5">
+                                            <p className="font-semibold text-neutral-darkest">{p.task?.title || 'Task payment'}</p>
+                                            {p.hours_worked && <p className="text-xs text-neutral-medium">{p.hours_worked} hrs × {money(p.hourly_rate)}/hr</p>}
+                                        </td>
+                                        <td className="hidden px-5 py-3.5 sm:table-cell"><span className="flex items-center gap-2"><Avatar src={p.payer?.profile_photo} name={p.payer?.name} size="sm" />{p.payer?.name || '—'}</span></td>
+                                        <td className="hidden whitespace-nowrap px-5 py-3.5 text-neutral-medium md:table-cell">{new Date(p.paid_at || p.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                                        <td className="px-5 py-3.5"><StatusBadge status={p.status} /></td>
+                                        <td className="px-5 py-3.5 text-right font-bold tabular-nums text-neutral-darkest">{money(p.amount)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
-
-                    {/* Pending */}
-                    <div className="bg-white rounded-xl p-6 shadow-sm border border-neutral-100">
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-medium text-neutral-500">Pending</span>
-                            <div className="bg-yellow-100 p-2 rounded-lg text-yellow-600">
-                                <Calendar size={20} />
-                            </div>
-                        </div>
-                        <h3 className="text-3xl font-bold text-neutral-darkest">${stats.pending.toFixed(2)}</h3>
-                        <p className="text-xs text-neutral-400 mt-1">Waiting for payment</p>
-                    </div>
-
-                    {/* Jobs Count */}
-                    <div className="bg-white rounded-xl p-6 shadow-sm border border-neutral-100">
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-medium text-neutral-500">Completed Jobs</span>
-                            <div className="bg-blue-100 p-2 rounded-lg text-blue-600">
-                                <TrendingUp size={20} />
-                            </div>
-                        </div>
-                        <h3 className="text-3xl font-bold text-neutral-darkest">{stats.count}</h3>
-                        <p className="text-xs text-neutral-400 mt-1">Recorded transactions</p>
-                    </div>
-                </div>
-
-                {/* Transactions List */}
-                <div className="bg-white rounded-xl shadow-sm border border-neutral-100 overflow-hidden">
-                    <div className="px-6 py-4 border-b border-neutral-100">
-                        <h3 className="font-bold text-neutral-darkest">Transaction History</h3>
-                    </div>
-
-                    {loading ? (
-                        <div className="p-8 text-center">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-2"></div>
-                            <p className="text-neutral-500">Loading transactions...</p>
-                        </div>
-                    ) : stats.filteredPayments && stats.filteredPayments.length > 0 ? (
-                        <div className="divide-y divide-gray-100">
-                            {stats.filteredPayments.map((payment) => (
-                                <div key={payment.id} className="p-6 hover:bg-neutral-50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                    <div className="flex items-start gap-4">
-                                        <div className={`p-3 rounded-full ${payment.status === 'paid' ? 'bg-green-100 text-green-600' : 'bg-yellow-100 text-yellow-600'}`}>
-                                            <DollarSign size={20} />
-                                        </div>
-                                        <div>
-                                            <h4 className="font-bold text-neutral-800">{payment.task?.title || 'Unknown Task'}</h4>
-                                            <p className="text-sm text-neutral-500">
-                                                from {payment.payer?.name || 'Unknown User'} • {new Date(payment.created_at).toLocaleDateString()}
-                                            </p>
-                                            <div className="mt-1 text-xs text-neutral-400">
-                                                {payment.hours_worked} hrs × ${payment.hourly_rate}/hr
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="text-right">
-                                        <span className="block text-lg font-bold text-neutral-800">${parseFloat(payment.amount).toFixed(2)}</span>
-                                        <span className={`inline-block px-2 py-0.5 rounded text-xs font-semibold capitalize ${payment.status === 'paid' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'
-                                            }`}>
-                                            {payment.status}
-                                        </span>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    ) : (
-                        <div className="p-8 text-center text-neutral-500">
-                            No transactions found for this period.
-                        </div>
-                    )}
-                </div>
-            </main>
-        </div>
+                )}
+            </Card>
+        </>
     );
 };
 

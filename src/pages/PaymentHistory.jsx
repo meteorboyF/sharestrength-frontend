@@ -1,156 +1,143 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bar, Doughnut } from 'react-chartjs-2';
-import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement } from 'chart.js';
+import { Wallet, CalendarDays, CalendarRange, Clock, Download, Search, BarChart3, Receipt } from 'lucide-react';
 import api from '../services/api';
+import {
+    Button, Card, PageHeader, StatCard, StatusBadge, Avatar, EmptyState, Tabs, Skeleton, inputCls, money, notify, confirmDialog,
+} from '../components/ui';
 
-// Register Chart.js components
-ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement);
+const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 const PaymentHistory = () => {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+    const [summary, setSummary] = useState(null);
+    const [payments, setPayments] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [tab, setTab] = useState('all');
+    const [q, setQ] = useState('');
+    const [busy, setBusy] = useState(null);
 
-  useEffect(() => {
-    fetchInsights();
-  }, []);
+    const load = async () => {
+        try {
+            const [ins, pay] = await Promise.all([api.get('/payments/insights'), api.get('/payments')]);
+            setSummary(ins.data.spending_summary);
+            setPayments((pay.data || []).slice().sort((a, b) => new Date(b.paid_at || b.created_at) - new Date(a.paid_at || a.created_at)));
+        } catch (err) {
+            console.error(err);
+            notify.error('Could not load your payments.');
+        } finally {
+            setLoading(false);
+        }
+    };
 
-  const fetchInsights = async () => {
-    try {
-      const res = await api.get('/payments/insights');
-      setData(res.data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    useEffect(() => { load(); }, []);
 
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div></div>;
-  }
+    const filtered = useMemo(() => payments
+        .filter(p => tab === 'all' || p.status === tab)
+        .filter(p => !q || `${p.task?.title} ${p.payee?.name}`.toLowerCase().includes(q.toLowerCase())), [payments, tab, q]);
 
-  if (!data) return <div className="text-center p-8">Failed to load data.</div>;
+    const pendingTotal = payments.filter(p => p.status === 'pending').reduce((s, p) => s + Number(p.amount || 0), 0);
 
-  // Chart Data Preparation
-  const monthlyChartData = {
-    labels: data.monthly?.labels || [],
-    datasets: [
-      {
-        label: 'Spending ($)',
-        data: data.monthly?.values || [],
-        backgroundColor: '#4f46e5',
-        borderRadius: 4,
-      },
-    ],
-  };
+    const pay = async (p) => {
+        const ok = await confirmDialog({ title: `Pay ${money(p.amount)}?`, message: `Confirm payment to ${p.payee?.name || 'your HelpMate'} for “${p.task?.title || 'this task'}”.`, confirmLabel: 'Confirm & pay' });
+        if (!ok) return;
+        setBusy(p.id);
+        try {
+            await api.put(`/payments/${p.id}`, { status: 'paid' });
+            notify.success('Payment sent.');
+            load();
+        } catch (err) {
+            notify.error('Payment failed: ' + (err.response?.data?.message || err.message));
+        } finally {
+            setBusy(null);
+        }
+    };
 
-  const monthlyChartOptions = {
-    responsive: true,
-    plugins: {
-      legend: { position: 'top' },
-      title: { display: false },
-    },
-    scales: {
-      y: { beginAtZero: true }
-    }
-  };
+    const exportCsv = () => {
+        const rows = [['Date', 'Task', 'HelpMate', 'Hours', 'Rate', 'Amount', 'Status'],
+            ...filtered.map(p => [fmtDate(p.paid_at || p.created_at), p.task?.title || '', p.payee?.name || '', p.hours_worked || '', p.hourly_rate || '', p.amount, p.status])];
+        const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = 'sharestrength-payments.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        notify.success(`Exported ${filtered.length} payment${filtered.length === 1 ? '' : 's'}.`);
+    };
 
-  return (
-    <div className="min-h-screen bg-neutral-light font-sans p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto space-y-8">
+    const counts = { all: payments.length, paid: payments.filter(p => p.status === 'paid').length, pending: payments.filter(p => p.status === 'pending').length };
 
-        {/* Header */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 animate-fade-in-up">
-          <div>
-            <Link to="/dashboard" className="text-primary hover:text-primary-dark text-sm font-semibold flex items-center gap-1 mb-2">
-              &larr; Back to Dashboard
-            </Link>
-            <h1 className="text-3xl font-extrabold text-neutral-darkest">Payment History & Analysis</h1>
-            <p className="mt-1 text-neutral-medium">Track your spending by time, task, and helper.</p>
-          </div>
-        </header>
+    return (
+        <>
+            <PageHeader eyebrow="Money" title="Payments" subtitle="Every payment to your HelpMates, in one place."
+                actions={<>
+                    <Button variant="secondary" icon={BarChart3} to="/payment-insights">Insights</Button>
+                    <Button variant="secondary" icon={Download} onClick={exportCsv} disabled={!filtered.length}>Export CSV</Button>
+                </>} />
 
-        {/* 1. Spending Summaries (1m, 6m, 1y) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-fade-in-up" style={{ animationDelay: '100ms' }}>
-          <div className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm">
-            <p className="text-sm font-medium text-neutral-500 uppercase tracking-wide">Last 1 Month</p>
-            <p className="mt-2 text-3xl font-bold text-neutral-darkest">${data.spending_summary?.last_1_month?.toFixed(2) || '0.00'}</p>
-            <div className="mt-2 text-xs text-green-600 font-medium">Recent Spending</div>
-          </div>
-          <div className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm">
-            <p className="text-sm font-medium text-neutral-500 uppercase tracking-wide">Last 6 Months</p>
-            <p className="mt-2 text-3xl font-bold text-neutral-darkest">${data.spending_summary?.last_6_months?.toFixed(2) || '0.00'}</p>
-            <div className="mt-2 text-xs text-blue-600 font-medium">Mid-term Analysis</div>
-          </div>
-          <div className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm">
-            <p className="text-sm font-medium text-neutral-500 uppercase tracking-wide">Last 1 Year</p>
-            <p className="mt-2 text-3xl font-bold text-neutral-darkest">${data.spending_summary?.last_1_year?.toFixed(2) || '0.00'}</p>
-            <div className="mt-2 text-xs text-purple-600 font-medium">Long-term Total</div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 animate-fade-in-up" style={{ animationDelay: '200ms' }}>
-          {/* 2. Monthly Chart */}
-          <div className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm">
-            <h3 className="text-lg font-bold text-neutral-darkest mb-4">Monthly Spending Trend</h3>
-            <div className="h-64">
-              <Bar data={monthlyChartData} options={monthlyChartOptions} />
+            <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard label="Last 30 days" value={loading ? '–' : money(summary?.last_1_month)} icon={CalendarDays} tone="violet" />
+                <StatCard label="Last 6 months" value={loading ? '–' : money(summary?.last_6_months)} icon={CalendarRange} tone="blue" />
+                <StatCard label="Last 12 months" value={loading ? '–' : money(summary?.last_1_year)} icon={Wallet} tone="green" />
+                <StatCard label="Awaiting payment" value={loading ? '–' : money(pendingTotal)} icon={Clock} tone="amber" hint={`${counts.pending} pending`} />
             </div>
-          </div>
 
-          {/* 3. Top Helpers */}
-          <div className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm">
-            <h3 className="text-lg font-bold text-neutral-darkest mb-4">Spending by Helper</h3>
-            <div className="space-y-4">
-              {data.helpers?.length === 0 ? <p className="text-neutral-500">No data available.</p> :
-                data.helpers?.map((helper, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-neutral-50 rounded-lg">
-                    <span className="font-semibold text-neutral-700">{helper.name}</span>
-                    <span className="font-bold text-neutral-darkest">${parseFloat(helper.amount).toFixed(2)}</span>
-                  </div>
-                ))}
-            </div>
-          </div>
-        </div>
+            <Card padded={false} className="overflow-hidden">
+                <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                    <Tabs value={tab} onChange={setTab} tabs={[
+                        { value: 'all', label: 'All', count: counts.all },
+                        { value: 'paid', label: 'Paid', count: counts.paid },
+                        { value: 'pending', label: 'Pending', count: counts.pending },
+                    ]} />
+                    <div className="relative sm:w-72">
+                        <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input type="search" aria-label="Search payments" placeholder="Search task or HelpMate…" value={q} onChange={(e) => setQ(e.target.value)} className={`${inputCls} py-2 pl-10`} />
+                    </div>
+                </div>
 
-        {/* 4. Task History */}
-        <div className="bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden animate-fade-in-up" style={{ animationDelay: '300ms' }}>
-          <div className="p-6 border-b border-neutral-100">
-            <h2 className="text-xl font-bold text-neutral-darkest">Task-wise Payment History</h2>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-neutral-light text-neutral-medium">
-                <tr>
-                  <th className="px-6 py-3 font-medium">Date</th>
-                  <th className="px-6 py-3 font-medium">Task Title</th>
-                  <th className="px-6 py-3 font-medium">Helper</th>
-                  <th className="px-6 py-3 font-medium text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-100">
-                {data.tasks?.map((tx, i) => (
-                  <tr key={i} className="hover:bg-neutral-50">
-                    <td className="px-6 py-4 text-neutral-500">{tx.date}</td>
-                    <td className="px-6 py-4 font-medium text-neutral-darkest">{tx.title}</td>
-                    <td className="px-6 py-4 text-neutral-dark">{tx.helper}</td>
-                    <td className="px-6 py-4 font-bold text-neutral-darkest text-right">${parseFloat(tx.fee).toFixed(2)}</td>
-                  </tr>
-                ))}
-                {(!data.tasks || data.tasks.length === 0) && (
-                  <tr>
-                    <td colSpan="4" className="px-6 py-8 text-center text-neutral-500">No transaction records found.</td>
-                  </tr>
+                {loading ? (
+                    <div className="space-y-3 p-5">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}</div>
+                ) : filtered.length === 0 ? (
+                    <div className="p-5"><EmptyState icon={Receipt} title="No payments found" description={q ? 'Try a different search.' : 'Payments appear here once a HelpMate completes a task.'} /></div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead className="bg-slate-50/80 text-xs uppercase tracking-wider text-neutral-medium">
+                                <tr>
+                                    <th scope="col" className="px-5 py-3 font-semibold">Task</th>
+                                    <th scope="col" className="px-5 py-3 font-semibold">HelpMate</th>
+                                    <th scope="col" className="hidden px-5 py-3 font-semibold md:table-cell">Date</th>
+                                    <th scope="col" className="hidden px-5 py-3 font-semibold sm:table-cell">Status</th>
+                                    <th scope="col" className="px-5 py-3 text-right font-semibold">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {filtered.map(p => (
+                                    <tr key={p.id} className="transition hover:bg-slate-50/60">
+                                        <td className="px-5 py-4">
+                                            <p className="font-semibold text-neutral-darkest">{p.task?.title || 'Task payment'}</p>
+                                            {p.hours_worked && p.hourly_rate && <p className="text-xs text-neutral-medium">{p.hours_worked} hrs × {money(p.hourly_rate)}/hr</p>}
+                                        </td>
+                                        <td className="px-5 py-4">
+                                            <div className="flex items-center gap-2.5">
+                                                <Avatar src={p.payee?.profile_photo} name={p.payee?.name} size="sm" />
+                                                {p.payee?.id ? <Link to={`/profile/helpmate/${p.payee.id}`} className="font-medium text-neutral-dark hover:text-primary">{p.payee?.name}</Link> : <span>{p.payee?.name || '—'}</span>}
+                                            </div>
+                                        </td>
+                                        <td className="hidden whitespace-nowrap px-5 py-4 text-neutral-medium md:table-cell">{fmtDate(p.paid_at || p.created_at)}</td>
+                                        <td className="hidden px-5 py-4 sm:table-cell"><StatusBadge status={p.status} /></td>
+                                        <td className="px-5 py-4 text-right">
+                                            <p className="font-bold text-neutral-darkest">{money(p.amount)}</p>
+                                            {p.status === 'pending' && <Button size="xs" variant="success" className="mt-1.5" loading={busy === p.id} onClick={() => pay(p)}>Pay now</Button>}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-      </div>
-    </div>
-  );
+            </Card>
+        </>
+    );
 };
 
 export default PaymentHistory;

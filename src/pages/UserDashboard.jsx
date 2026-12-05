@@ -1,71 +1,55 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import Chatbot from '../components/Chatbot';
-import { useCart } from '../context/CartContext';
+import {
+    PlusCircle, Search, ClipboardList, Users, Wallet, CheckCircle2, MapPin, Clock, MessageCircle,
+    Trash2, RotateCcw, ChevronDown, Star, ShieldCheck, ShoppingBag, X, BookOpen, ArrowRight, Timer as TimerIcon,
+} from 'lucide-react';
 import authService from '../services/authService';
 import api from '../services/api';
-import NotificationBell from '../components/NotificationBell';
-import SOSButton from '../components/SOSButton';
+import {
+    Button, Card, CardHeader, PageHeader, StatCard, StatusBadge, Avatar, EmptyState, Tabs, Modal, Skeleton,
+    notify, confirmDialog, money, Badge,
+} from '../components/ui';
+
+const greeting = () => {
+    const h = new Date().getHours();
+    return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
+
+// --- Live elapsed timer for in-progress tasks ---
+const Timer = ({ startTime }) => {
+    const fmt = (ms) => {
+        const t = Math.max(0, Math.floor(ms / 1000));
+        return [Math.floor(t / 3600), Math.floor((t % 3600) / 60), t % 60].map(n => String(n).padStart(2, '0')).join(':');
+    };
+    const [elapsed, setElapsed] = useState(() => fmt(Date.now() - startTime));
+    useEffect(() => {
+        const id = setInterval(() => setElapsed(fmt(Date.now() - startTime)), 1000);
+        return () => clearInterval(id);
+    }, [startTime]);
+    return <span className="font-mono tabular-nums">{elapsed}</span>;
+};
+
+const URGENCY_TONE = { High: 'red', Medium: 'amber', Low: 'gray' };
 
 const UserDashboard = () => {
-    const { cartCount } = useCart();
+    const navigate = useNavigate();
+    const [loading, setLoading] = useState(true);
     const [openApplicantTask, setOpenApplicantTask] = useState(null);
-    const [showBanner, setShowBanner] = useState(true);
+    const [showPromo, setShowPromo] = useState(() => localStorage.getItem('ss_hide_shop_promo') !== '1');
     const [tasks, setTasks] = useState([]);
     const [reviewModalOpen, setReviewModalOpen] = useState(false);
-    const [reviewData, setReviewData] = useState({ taskId: null, helperId: null, rating: 5, comment: '' });
-    const [user, setUser] = useState({ name: 'User', profile_photo: 'https://placehold.co/100x100' });
+    const [reviewData, setReviewData] = useState({ taskId: null, helperId: null, helperName: '', rating: 5, comment: '' });
+    const [user, setUser] = useState(authService.getCurrentUser() || { name: 'User' });
     const [tasksWithApplicants, setTasksWithApplicants] = useState([]);
-    const [showCompleted, setShowCompleted] = useState(false);
+    const [taskTab, setTaskTab] = useState('active');
     const [pendingPayments, setPendingPayments] = useState([]);
-
-    useEffect(() => {
-        const fetchCurrentUser = async () => {
-            try {
-                // Fetch fresh user data from backend to ensure correct user is displayed
-                const response = await api.get('/me');
-                const currentUser = response.data;
-                setUser(currentUser);
-
-                // Update localStorage with fresh data
-                localStorage.setItem('user', JSON.stringify(currentUser));
-
-                fetchTasks();
-                fetchApplications();
-                fetchPayments();
-            } catch (error) {
-                console.error('Failed to fetch current user:', error);
-                // Fallback to localStorage if API call fails
-                const cachedUser = authService.getCurrentUser();
-                if (cachedUser) {
-                    setUser(cachedUser);
-                    fetchTasks();
-                    fetchApplications();
-                    fetchPayments();
-                }
-            }
-        };
-
-        fetchCurrentUser();
-
-        // Listen for storage changes from other tabs
-        const handleStorageChange = (e) => {
-            // If token changed in another tab, reload to get correct user
-            if (e.key === 'token' && e.oldValue !== e.newValue) {
-                console.log('Token changed in another tab, reloading...');
-                window.location.reload();
-            }
-        };
-
-        window.addEventListener('storage', handleStorageChange);
-        return () => window.removeEventListener('storage', handleStorageChange);
-    }, []);
+    const [busy, setBusy] = useState(null);
 
     const fetchTasks = async () => {
         try {
             const response = await api.get('/my-tasks');
-            const tasksData = response.data.data || response.data;
-            setTasks(tasksData);
+            setTasks(response.data.data || response.data);
         } catch (err) {
             console.error(err);
         }
@@ -74,74 +58,85 @@ const UserDashboard = () => {
     const fetchApplications = async () => {
         try {
             const res = await api.get('/applications/received');
-            // Group by Task
             const grouped = {};
             res.data.forEach(app => {
-                // Skip rejected applications if user wants them "deleted" from view
                 if (app.status === 'rejected') return;
-
                 const tId = app.task_id;
                 if (!grouped[tId]) {
-                    grouped[tId] = {
-                        id: tId,
-                        title: app.task?.title || 'Unknown Task',
-                        applicant_count: 0,
-                        applicants: []
-                    };
+                    grouped[tId] = { id: tId, title: app.task?.title || 'Unknown Task', task: app.task, applicant_count: 0, applicants: [] };
                 }
                 grouped[tId].applicants.push({
-                    id: app.applicant?.helper_id || app.applicant?.id, // Access polymorphic applicant
-                    type: app.applicant_type, // Use the stored applicant type
+                    id: app.applicant?.helper_id || app.applicant?.id,
+                    type: app.applicant_type,
                     application_id: app.application_id || app.id,
                     name: app.applicant?.name || 'Applicant',
-                    photo: app.applicant?.profile_photo || 'https://placehold.co/150',
+                    photo: app.applicant?.profile_photo,
                     rating: app.applicant?.rating || 'New',
-                    status: app.status
+                    skills: app.applicant?.skills,
+                    status: app.status,
                 });
                 grouped[tId].applicant_count++;
             });
-            setTasksWithApplicants(Object.values(grouped));
+            const list = Object.values(grouped);
+            setTasksWithApplicants(list);
+            setOpenApplicantTask(prev => prev ?? list.find(t => t.applicants.some(a => a.status === 'pending'))?.id ?? null);
         } catch (err) {
-            console.error("Failed to fetch applications", err);
+            console.error('Failed to fetch applications', err);
         }
     };
 
     const fetchPayments = async () => {
         try {
             const res = await api.get('/payments');
-            console.log('Fetched payments:', res.data);
-            // Filter for pending payments
-            const pending = res.data.filter(p => p.status === 'pending');
-            console.log('Pending payments:', pending);
-            setPendingPayments(pending);
+            setPendingPayments(res.data.filter(p => p.status === 'pending'));
         } catch (err) {
-            console.error("Failed to fetch payments", err);
+            console.error('Failed to fetch payments', err);
         }
     };
 
+    useEffect(() => {
+        const load = async () => {
+            try {
+                const response = await api.get('/me');
+                setUser(response.data);
+                localStorage.setItem('user', JSON.stringify(response.data));
+            } catch {
+                const cached = authService.getCurrentUser();
+                if (cached) setUser(cached);
+            }
+            await Promise.all([fetchTasks(), fetchApplications(), fetchPayments()]);
+            setLoading(false);
+        };
+        load();
+
+        const handleStorageChange = (e) => {
+            if (e.key === 'token' && e.oldValue !== e.newValue) window.location.reload();
+        };
+        window.addEventListener('storage', handleStorageChange);
+        return () => window.removeEventListener('storage', handleStorageChange);
+    }, []);
+
     const handlePayment = async (paymentId) => {
         const payment = pendingPayments.find(p => p.id === paymentId);
-        if (!window.confirm("Confirm payment of $" + (payment?.amount || 0) + "?")) return;
-
+        const ok = await confirmDialog({
+            title: `Pay ${money(payment?.amount)}?`,
+            message: `This confirms payment to ${payment?.payee?.name || 'your HelpMate'} for “${payment?.task?.title || 'this task'}”.`,
+            confirmLabel: 'Confirm & pay',
+        });
+        if (!ok) return;
+        setBusy(`pay-${paymentId}`);
         try {
             await api.put(`/payments/${paymentId}`, { status: 'paid' });
-            alert("Payment successful! Please rate your helper.");
-            fetchPayments(); // Refresh list
-
-            // Open Review Modal immediately after payment
-            if (payment && payment.payee_id) {
-                setReviewData({
-                    taskId: payment.task_id,
-                    helperId: payment.payee_id,
-                    rating: 5, // Default 5 stars
-                    comment: ''
-                });
+            notify.success('Payment sent. Thanks! Please rate your HelpMate.');
+            fetchPayments();
+            if (payment?.payee_id) {
+                setReviewData({ taskId: payment.task_id, helperId: payment.payee_id, helperName: payment.payee?.name || 'your HelpMate', rating: 5, comment: '' });
                 setReviewModalOpen(true);
             }
-
         } catch (err) {
-            console.error(err);
-            alert("Payment failed: " + (err.response?.data?.message || err.message));
+            notify.error('Payment failed: ' + (err.response?.data?.message || err.message));
+        } finally {
+            setBusy(null);
         }
     };
 
@@ -151,432 +146,328 @@ const UserDashboard = () => {
                 task_id: reviewData.taskId,
                 reviewee_id: reviewData.helperId,
                 rating: reviewData.rating,
-                comment: reviewData.comment
+                comment: reviewData.comment,
             });
-            alert("Review submitted! Thank you.");
+            notify.success('Review submitted. Thank you!');
             setReviewModalOpen(false);
         } catch (err) {
-            console.error(err);
-            alert("Failed to submit review: " + (err.response?.data?.message || err.message));
+            notify.error('Failed to submit review: ' + (err.response?.data?.message || err.message));
         }
     };
 
-    const handleApplicationAction = async (taskId, applicationId, status) => {
+    const handleApplicationAction = async (applicationId, status, name) => {
+        setBusy(`app-${applicationId}`);
         try {
             await api.put(`/applications/${applicationId}`, { status });
-            alert(`Applicant ${status === 'accepted' ? 'hired' : 'rejected'} successfully!`);
-            fetchApplications(); // Refresh list
+            if (status === 'accepted') notify.success(`${name} is hired! They'll confirm shortly.`);
+            else notify.info(`${name}'s application was declined.`);
+            fetchApplications();
             fetchTasks();
         } catch (err) {
-            console.error(`Failed to ${status} applicant`, err);
-            alert(`Failed to ${status} applicant. ` + (err.response?.data?.message || err.message));
+            notify.error('Could not update the application. ' + (err.response?.data?.message || err.message));
+        } finally {
+            setBusy(null);
         }
     };
 
-    const handleDeleteTask = async (taskId) => {
-        if (!window.confirm('Are you sure you want to delete this task? This action cannot be undone.')) {
-            return;
-        }
+    const handleDeleteTask = async (task) => {
+        const ok = await confirmDialog({ title: 'Delete this task?', message: `“${task.title}” will be removed. This cannot be undone.`, confirmLabel: 'Delete task', tone: 'danger' });
+        if (!ok) return;
         try {
-            await api.delete(`/tasks/${taskId}`);
-            alert('Task deleted successfully!');
+            await api.delete(`/tasks/${task.id}`);
+            notify.success('Task deleted.');
             fetchTasks();
         } catch (err) {
-            console.error('Failed to delete task', err);
-            alert('Failed to delete task. ' + (err.response?.data?.message || ''));
+            notify.error('Failed to delete task. ' + (err.response?.data?.message || ''));
         }
     };
 
     const handleRepostTask = async (taskId) => {
         try {
             await api.post(`/tasks/${taskId}/repost`);
-            alert('Task reposted successfully!');
+            notify.success('Task reposted. HelpMates can apply again.');
             fetchTasks();
         } catch (err) {
-            console.error('Failed to repost task', err);
-            alert('Failed to repost task. ' + (err.response?.data?.message || ''));
+            notify.error('Failed to repost task. ' + (err.response?.data?.message || ''));
         }
-    };
-
-    // --- Live Timer Component ---
-    const Timer = ({ startTime }) => {
-        const [elapsed, setElapsed] = useState("00:00:00");
-
-        useEffect(() => {
-            // Validate startTime
-            if (!startTime || typeof startTime !== 'number' || startTime <= 0) {
-                setElapsed("00:00:00");
-                return;
-            }
-
-            const interval = setInterval(() => {
-                const now = Date.now();
-                const diff = now - startTime;
-
-                // If diff is negative, show 00:00:00
-                if (diff < 0) {
-                    setElapsed("00:00:00");
-                    return;
-                }
-
-                const totalSeconds = Math.floor(diff / 1000);
-                const hours = Math.floor(totalSeconds / 3600);
-                const minutes = Math.floor((totalSeconds % 3600) / 60);
-                const seconds = totalSeconds % 60;
-
-                setElapsed(
-                    `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
-                );
-            }, 1000);
-            return () => clearInterval(interval);
-        }, [startTime]);
-
-        return <span className="font-mono text-sm text-blue-700 font-semibold">{elapsed}</span>;
-    };
-
-    const navigate = useNavigate();
-
-    const toggleApplicants = (taskId) => {
-        setOpenApplicantTask(openApplicantTask === taskId ? null : taskId);
     };
 
     const handleMessage = async (otherUserId, otherUserType, taskId) => {
         try {
-            const response = await api.post('/conversations/get-or-create', {
-                other_user_id: otherUserId,
-                other_user_type: otherUserType,
-                task_id: taskId
-            });
+            const response = await api.post('/conversations/get-or-create', { other_user_id: otherUserId, other_user_type: otherUserType, task_id: taskId });
             navigate(`/messages/${response.data.id}`);
-        } catch (error) {
-            console.error("Failed to start conversation:", error);
-            alert("Could not start chat. Please try again.");
+        } catch {
+            notify.error('Could not start chat. Please try again.');
         }
     };
 
+    const closed = ['completed', 'cancelled'];
+    const activeTasks = tasks.filter(t => !closed.includes(t.status));
+    const doneTasks = tasks.filter(t => closed.includes(t.status));
+    const visibleTasks = taskTab === 'active' ? activeTasks : taskTab === 'done' ? doneTasks : tasks;
+    const pendingApplicants = tasksWithApplicants.reduce((n, t) => n + t.applicants.filter(a => a.status === 'pending').length, 0);
+    const pendingTotal = pendingPayments.reduce((n, p) => n + Number(p.amount || 0), 0);
+    const inProgress = tasks.find(t => t.status === 'in_progress');
+    const firstName = (user?.name || '').split(' ')[0];
+
     return (
-        <div className="min-h-screen bg-neutral-light font-sans text-neutral-dark">
+        <>
+            <PageHeader
+                eyebrow={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+                title={`${greeting()}, ${firstName} 👋`}
+                subtitle="Here's what's happening with your care today."
+                actions={<>
+                    <Button variant="secondary" icon={Search} to="/find-helper">Find HelpMates</Button>
+                    <Button icon={PlusCircle} to="/post-task">Post a task</Button>
+                </>}
+            />
 
-            {/* --- Header --- */}
-            <header className="bg-white shadow-sm sticky top-0 z-40">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
-                    <div className="flex items-center gap-4">
-                        <img src={user.profile_photo || "https://placehold.co/100x100"} alt="Profile" className="h-12 w-12 rounded-full border-2 border-primary object-cover" />
-                        <div>
-                            <h1 className="text-xl font-bold text-neutral-darkest">Welcome, {user.name}!</h1>
-                            <p className="text-xs text-neutral-medium">Your personal dashboard.</p>
+            {/* Live task banner */}
+            {inProgress && (
+                <div className="mb-6 flex flex-col gap-4 overflow-hidden rounded-2xl bg-gradient-to-r from-primary-dark via-primary to-primary-light p-5 text-white shadow-lift sm:flex-row sm:items-center">
+                    <div className="flex flex-1 items-center gap-4">
+                        <span className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-white/15">
+                            <TimerIcon size={24} />
+                            <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-primary" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-violet-200">Happening now</p>
+                            <p className="truncate text-lg font-bold">{inProgress.title}</p>
+                            <p className="text-sm text-violet-100">with {inProgress.caregiver?.name || 'your HelpMate'}</p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-4">
-                        <Link to="/marketplace" className="hidden sm:inline-flex items-center gap-x-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50 border border-slate-200 transition">
-                            Marketplace
-                        </Link>
-
-                        <SOSButton />
-                        <NotificationBell />
-
-                        {/* Cart Link with Badge */}
-                        <Link to="/cart" className="relative p-2 text-neutral-dark hover:text-primary transition">
-                            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                            {cartCount > 0 && (
-                                <span className="absolute top-0 right-0 h-4 w-4 bg-red-500 text-white text-[10px] font-bold flex items-center justify-center rounded-full">
-                                    {cartCount}
-                                </span>
-                            )}
-                        </Link>
-
-                        <Link to="/post-task" className="inline-flex bg-primary text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-primary-dark transition">
-                            + Post New Task
-                        </Link>
-                        <button onClick={async () => { await authService.logout(); navigate('/login'); }} className="text-sm font-semibold text-neutral-dark hover:text-red-600 transition">Log Out</button>
-                    </div>
-                </div>
-            </header>
-
-            <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
-
-                {/* --- Marketplace Banner --- */}
-                {showBanner && (
-                    <section className="bg-primary rounded-xl shadow-lg mb-8 relative overflow-hidden text-white p-6 flex flex-col sm:flex-row items-center justify-between animate-fade-in-up">
-                        <div className="z-10">
-                            <h2 className="text-xl font-bold">Explore the Marketplace</h2>
-                            <p className="text-purple-200 text-sm mt-1">Find assistive devices and tools.</p>
-                        </div>
-                        <Link to="/marketplace" className="mt-4 sm:mt-0 bg-white text-primary font-bold px-6 py-2 rounded-lg shadow hover:bg-neutral-100 transition z-10">
-                            Browse Products &rarr;
-                        </Link>
-                        <button onClick={() => setShowBanner(false)} className="absolute top-2 right-2 text-white/50 hover:text-white">
-                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
-                    </section>
-                )}
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    {/* --- Main Column --- */}
-                    <main className="lg:col-span-2 space-y-8">
-
-                        {/* 1. Open Tasks */}
-                        <section className="animate-fade-in-up">
-                            <div className="flex justify-between items-center mb-4">
-                                <h2 className="text-lg font-bold text-neutral-darkest">Your Posted Tasks</h2>
-                                <label className="flex items-center gap-2 text-sm text-neutral-medium cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={showCompleted}
-                                        onChange={(e) => setShowCompleted(e.target.checked)}
-                                        className="rounded"
-                                    />
-                                    Show Completed
-                                </label>
+                    <div className="flex items-center gap-3">
+                        {inProgress.started_at && (
+                            <div className="rounded-xl bg-white/15 px-4 py-2 text-center">
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-violet-200">Elapsed</p>
+                                <p className="text-xl font-bold"><Timer startTime={new Date(inProgress.started_at).getTime()} /></p>
                             </div>
-                            <div className="space-y-4">
-                                {tasks.length === 0 && <p className="text-gray-500">No tasks posted yet.</p>}
-                                {tasks
-                                    .filter(task => showCompleted || !['completed', 'cancelled'].includes(task.status))
-                                    .map(task => (
-                                        <div key={task.id} className="bg-white p-5 rounded-xl border border-blue-200 shadow-sm">
-                                            <div className="flex justify-between items-start">
-                                                <div className="flex-1">
-                                                    <h3 className="font-bold text-blue-800">{task.title}</h3>
-                                                    <p className="text-sm text-neutral-medium">Status: {task.status}</p>
-                                                    {task.status === 'in_progress' && task.caregiver && (
-                                                        <p className="text-xs text-blue-600 mt-1">Helper: {task.caregiver.name}</p>
-                                                    )}
-                                                    {task.status === 'accepted' && task.caregiver && (
-                                                        <p className="text-xs text-green-600 mt-1">Assigned to: {task.caregiver.name}</p>
-                                                    )}
-                                                    <p className="text-xs text-neutral-400">{task.description}</p>
-                                                </div>
-                                                <div className="flex flex-col items-end gap-2">
-                                                    <span className={`text-xs font-bold px-2 py-1 rounded-full ${task.status === 'open' ? 'bg-green-100 text-green-600' :
-                                                        task.status === 'in_progress' ? 'bg-blue-100 text-blue-600' :
-                                                            task.status === 'completed' ? 'bg-purple-100 text-purple-600' :
-                                                                'bg-gray-100 text-gray-600'
-                                                        }`}>
-                                                        {task.status.toUpperCase()}
-                                                    </span>
-                                                    {task.status === 'in_progress' && (
-                                                        <>
-                                                            {task.started_at ? (
-                                                                <div className="bg-blue-50 px-3 py-2 rounded-lg border border-blue-200">
-                                                                    <div className="text-xs text-blue-600 mb-1">Time Elapsed:</div>
-                                                                    <Timer startTime={new Date(task.started_at).getTime()} />
-                                                                </div>
-                                                            ) : (
-                                                                <div className="bg-red-50 px-3 py-2 rounded-lg border border-red-200">
-                                                                    <div className="text-xs text-red-600">No start time recorded</div>
-                                                                </div>
-                                                            )}
-                                                        </>
-                                                    )}
-                                                    <div className="flex gap-2">
-                                                        {['completed', 'cancelled'].includes(task.status) && (
-                                                            <button
-                                                                onClick={() => handleRepostTask(task.id)}
-                                                                className="text-xs bg-green-50 text-green-600 px-3 py-1 rounded-full hover:bg-green-100 font-semibold"
-                                                            >
-                                                                🔄 Repost
-                                                            </button>
-                                                        )}
-                                                        {['open', 'in_progress'].includes(task.status) && (
-                                                            <button
-                                                                onClick={() => handleDeleteTask(task.id)}
-                                                                className="text-xs bg-red-50 text-red-600 px-3 py-1 rounded-full hover:bg-red-100 font-semibold"
-                                                            >
-                                                                🗑️ Delete
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ))}
-                            </div>
-                        </section>
-
-                        {/* 2. Review Applicants */}
-                        <section className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
-                            <h2 className="text-lg font-bold text-neutral-darkest mb-4">Review Applicants</h2>
-                            <div className="space-y-4">
-                                {tasksWithApplicants.length === 0 ? (
-                                    <p className="text-gray-500 text-sm">No new applicants to review.</p>
-                                ) : (
-                                    tasksWithApplicants.map(task => (
-                                        <div key={task.id} className="bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden">
-                                            <div
-                                                onClick={() => toggleApplicants(task.id)}
-                                                className="p-5 flex justify-between items-center cursor-pointer hover:bg-neutral-50 transition"
-                                            >
-                                                <div>
-                                                    <h3 className="font-bold text-neutral-darkest">{task.title}</h3>
-                                                    <p className="text-sm text-primary">{task.applicant_count} HelpMate(s) applied</p>
-                                                </div>
-                                                <svg className={`w-5 h-5 text-neutral-400 transform transition-transform ${openApplicantTask === task.id ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
-                                            </div>
-
-                                            {openApplicantTask === task.id && (
-                                                <div className="border-t border-neutral-100 bg-neutral-50 p-4 space-y-3">
-                                                    {task.applicants.map(app => (
-                                                        <div key={app.id} className="flex justify-between items-center bg-white p-3 rounded-lg border border-neutral-100">
-                                                            <div className="flex items-center gap-3">
-                                                                <img src={app.photo} alt={app.name} className="w-10 h-10 rounded-full" />
-                                                                <div>
-                                                                    <Link to={`/profile/helpmate/${app.id}`} className="font-bold text-sm hover:text-primary hover:underline">
-                                                                        {app.name}
-                                                                    </Link>
-                                                                    <p className="text-xs text-yellow-500">{app.rating === 'New' ? 'New' : `★ ${app.rating}`}</p>
-                                                                </div>
-                                                            </div>
-                                                            <div className="flex gap-2 items-center">
-                                                                <span className={`text-xs font-bold uppercase ${app.status === 'accepted' ? 'text-green-600' : app.status === 'rejected' ? 'text-red-600' : 'text-gray-400'}`}>
-                                                                    {app.status}
-                                                                </span>
-                                                                {app.status === 'pending' && (
-                                                                    <>
-                                                                        <button
-                                                                            onClick={(e) => { e.stopPropagation(); handleApplicationAction(task.id, app.application_id, 'rejected'); }}
-                                                                            className="bg-red-50 text-red-600 text-xs font-bold px-3 py-1.5 rounded-full hover:bg-red-100 transition"
-                                                                        >
-                                                                            Delete
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={(e) => { e.stopPropagation(); handleApplicationAction(task.id, app.application_id, 'accepted'); }}
-                                                                            className="bg-secondary text-white text-xs font-bold px-3 py-1.5 rounded-full hover:bg-green-600 transition"
-                                                                        >
-                                                                            Hire
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={(e) => { e.stopPropagation(); handleMessage(app.id, app.type, task.id); }}
-                                                                            className="bg-blue-50 text-blue-600 text-xs font-bold px-3 py-1.5 rounded-full hover:bg-blue-100 transition"
-                                                                        >
-                                                                            Message
-                                                                        </button>
-                                                                    </>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )))}
-                            </div>
-                        </section>
-                    </main>
-
-                    {/* --- Sidebar --- */}
-                    <aside className="space-y-8">
-
-                        {/* Pending Payments */}
-                        <section className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm animate-fade-in-up" style={{ animationDelay: '200ms' }}>
-                            <h2 className="text-lg font-bold text-neutral-darkest mb-4">Pending Payments</h2>
-                            {pendingPayments.length === 0 ? (
-                                <p className="text-sm text-neutral-500">No pending payments.</p>
-                            ) : (
-                                <ul className="space-y-4">
-                                    {pendingPayments.map(pay => (
-                                        <li key={pay.id} className="border-b border-neutral-100 pb-3 last:border-0 last:pb-0">
-                                            <div className="flex justify-between items-start mb-2">
-                                                <div>
-                                                    <p className="font-medium text-sm text-neutral-darkest">{pay.task?.title || 'Task Payment'}</p>
-                                                    <p className="text-xs text-neutral-medium">w/ {pay.payee?.name || 'HelpMate'}</p>
-                                                    {pay.hours_worked && pay.hourly_rate && (
-                                                        <p className="text-xs text-slate-500 mt-1">
-                                                            {pay.hours_worked} hrs × ${pay.hourly_rate}/hr
-                                                        </p>
-                                                    )}
-                                                </div>
-                                                <span className="font-bold text-lg text-neutral-darkest">${typeof pay.amount === 'number' ? pay.amount.toFixed(2) : pay.amount}</span>
-                                            </div>
-                                            <button
-                                                onClick={() => handlePayment(pay.id)}
-                                                className="block w-full text-center bg-green-50 text-green-700 text-xs font-bold py-2 rounded-lg hover:bg-green-100 transition"
-                                            >
-                                                Confirm & Pay
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </section>
-
-                        {/* Quick Access */}
-                        <section className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm animate-fade-in-up" style={{ animationDelay: '300ms' }}>
-                            <h2 className="text-lg font-bold text-neutral-darkest mb-4">Quick Access</h2>
-                            <div className="grid grid-cols-2 gap-3">
-                                {/* Trusted Contacts Link */}
-                                <Link to="/trusted-contacts" className="col-span-2 p-3 border border-neutral-200 rounded-lg text-sm font-medium hover:bg-neutral-50 hover:border-primary/50 transition text-center flex items-center justify-center text-neutral-dark">
-                                    Manage Trusted Contacts
-                                </Link>
-
-                                <Link to={`/profile/user/${user?.id}`} className="p-3 border border-neutral-200 rounded-lg text-sm font-medium hover:bg-neutral-50 hover:border-primary/50 transition text-center flex items-center justify-center text-neutral-dark">
-                                    My Profile
-                                </Link>
-                                <Link to="/payment" className="p-3 border border-neutral-200 rounded-lg text-sm font-medium hover:bg-neutral-50 hover:border-primary/50 transition text-center flex items-center justify-center text-neutral-dark">
-                                    Payment History
-                                </Link>
-                                <Link to="/resources" className="p-3 border border-neutral-200 rounded-lg text-sm font-medium hover:bg-neutral-50 hover:border-primary/50 transition text-center flex items-center justify-center text-neutral-dark">
-                                    Resources
-                                </Link>
-                                <Link to="/find-helper" className="p-3 border border-neutral-200 rounded-lg text-sm font-medium hover:bg-neutral-50 hover:border-primary/50 transition text-center flex items-center justify-center text-neutral-dark">
-                                    Find Help
-                                </Link>
-                                <Link to="/messages" className="p-3 border border-neutral-200 rounded-lg text-sm font-medium hover:bg-neutral-50 hover:border-primary/50 transition text-center flex items-center justify-center text-neutral-dark">
-                                    Messages
-                                </Link>
-                            </div>
-                        </section>
-                    </aside>
-                </div>
-            </div>
-
-            <Chatbot />
-
-            {/* Review Modal */}
-            {reviewModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in-up">
-                    <div className="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md">
-                        <h3 className="text-xl font-bold text-neutral-darkest mb-4">Rate your Helper</h3>
-                        <p className="text-sm text-neutral-medium mb-4">How was your experience?</p>
-
-                        <div className="flex justify-center gap-2 mb-6">
-                            {[1, 2, 3, 4, 5].map(star => (
-                                <button
-                                    key={star}
-                                    onClick={() => setReviewData({ ...reviewData, rating: star })}
-                                    className={`text-3xl transition ${star <= reviewData.rating ? 'text-yellow-400 scale-110' : 'text-gray-300 hover:text-yellow-200'}`}
-                                >
-                                    ★
-                                </button>
-                            ))}
-                        </div>
-
-                        <textarea
-                            className="w-full border border-neutral-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-primary focus:border-primary mb-4"
-                            rows="3"
-                            placeholder="Share your feedback..."
-                            value={reviewData.comment}
-                            onChange={(e) => setReviewData({ ...reviewData, comment: e.target.value })}
-                        ></textarea>
-
-                        <div className="flex justify-end gap-3">
-                            <button
-                                onClick={() => setReviewModalOpen(false)}
-                                className="px-4 py-2 text-sm font-semibold bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition"
-                            >
-                                Skip
-                            </button>
-                            <button
-                                onClick={submitReview}
-                                className="px-4 py-2 text-sm font-bold bg-primary text-white rounded-lg hover:bg-primary-dark transition shadow-md"
-                            >
-                                Submit Review
-                            </button>
-                        </div>
+                        )}
+                        {inProgress.caregiver && (
+                            <Button variant="secondary" icon={MessageCircle} onClick={() => handleMessage(inProgress.caregiver.id, 'helper', inProgress.id)}>Message</Button>
+                        )}
                     </div>
                 </div>
             )}
-        </div>
+
+            {/* Stats */}
+            <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard label="Active tasks" value={loading ? '–' : activeTasks.length} icon={ClipboardList} tone="violet" hint={inProgress ? '1 in progress now' : 'Open, offered or booked'} />
+                <StatCard label="Applicants waiting" value={loading ? '–' : pendingApplicants} icon={Users} tone="blue" hint="Review and hire below" />
+                <StatCard label="Payments due" value={loading ? '–' : money(pendingTotal)} icon={Wallet} tone="amber" hint={`${pendingPayments.length} pending`} />
+                <StatCard label="Tasks completed" value={loading ? '–' : doneTasks.length} icon={CheckCircle2} tone="green" hint="All time" to="/payment" />
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <div className="space-y-6 lg:col-span-2">
+                    {/* Tasks */}
+                    <Card>
+                        <CardHeader
+                            title="Your tasks"
+                            subtitle="Track every request from posting to completion"
+                            action={<Tabs value={taskTab} onChange={setTaskTab} tabs={[
+                                { value: 'active', label: 'Active', count: activeTasks.length },
+                                { value: 'done', label: 'Past', count: doneTasks.length },
+                            ]} />}
+                        />
+                        {loading ? (
+                            <div className="space-y-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-24" />)}</div>
+                        ) : visibleTasks.length === 0 ? (
+                            <EmptyState icon={ClipboardList} title={taskTab === 'active' ? 'No active tasks' : 'No past tasks yet'}
+                                description="Post a task and verified HelpMates nearby will apply within minutes."
+                                action={<Button size="sm" icon={PlusCircle} to="/post-task">Post a task</Button>} />
+                        ) : (
+                            <ul className="divide-y divide-slate-100">
+                                {visibleTasks.map(task => (
+                                    <li key={task.id} className="group flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <h3 className="font-semibold text-neutral-darkest">{task.title}</h3>
+                                                <StatusBadge status={task.status} />
+                                                {task.urgency && task.status === 'open' && <Badge tone={URGENCY_TONE[task.urgency]}>{task.urgency} urgency</Badge>}
+                                            </div>
+                                            <p className="mt-1 line-clamp-2 text-sm text-neutral-medium">{task.description}</p>
+                                            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-medium">
+                                                {task.location && <span className="inline-flex items-center gap-1"><MapPin size={13} />{task.location}</span>}
+                                                {task.budget && <span className="inline-flex items-center gap-1"><Wallet size={13} />{money(task.budget)}/hr</span>}
+                                                {task.status === 'open' && <span className="inline-flex items-center gap-1"><Users size={13} />{task.applications_count || 0} applicant{task.applications_count === 1 ? '' : 's'}</span>}
+                                                {task.status === 'in_progress' && task.started_at && (
+                                                    <span className="inline-flex items-center gap-1 font-semibold text-primary"><Clock size={13} /><Timer startTime={new Date(task.started_at).getTime()} /></span>
+                                                )}
+                                            </div>
+                                            {task.caregiver && (
+                                                <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-slate-50 py-1 pl-1 pr-3 ring-1 ring-slate-200">
+                                                    <Avatar src={task.caregiver.profile_photo} name={task.caregiver.name} size="sm" className="!h-6 !w-6 !text-[10px]" />
+                                                    <Link to={`/profile/helpmate/${task.caregiver.id}`} className="text-xs font-semibold text-neutral-dark hover:text-primary">{task.caregiver.name}</Link>
+                                                    {task.caregiver.rating && <span className="inline-flex items-center gap-0.5 text-xs text-amber-600"><Star size={11} fill="currentColor" />{Number(task.caregiver.rating).toFixed(1)}</span>}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-shrink-0 gap-2 sm:flex-col sm:items-end">
+                                            {task.caregiver && !closed.includes(task.status) && (
+                                                <Button size="xs" variant="soft" icon={MessageCircle} onClick={() => handleMessage(task.caregiver.id, 'helper', task.id)}>Message</Button>
+                                            )}
+                                            {closed.includes(task.status) && (
+                                                <Button size="xs" variant="secondary" icon={RotateCcw} onClick={() => handleRepostTask(task.id)}>Repost</Button>
+                                            )}
+                                            {['open', 'in_progress', 'requested'].includes(task.status) && (
+                                                <Button size="xs" variant="ghost" icon={Trash2} className="text-red-600 hover:bg-red-50" onClick={() => handleDeleteTask(task)} aria-label={`Delete ${task.title}`}>Delete</Button>
+                                            )}
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </Card>
+
+                    {/* Applicants */}
+                    <Card>
+                        <CardHeader title="Review applicants" subtitle="HelpMates who want to help with your open tasks" icon={Users}
+                            action={pendingApplicants > 0 && <Badge tone="violet">{pendingApplicants} new</Badge>} />
+                        {tasksWithApplicants.length === 0 ? (
+                            <EmptyState compact icon={Users} title="No applicants right now" description="When HelpMates apply to your tasks, you'll see them here." />
+                        ) : (
+                            <div className="space-y-3">
+                                {tasksWithApplicants.map(task => {
+                                    const isOpen = openApplicantTask === task.id;
+                                    return (
+                                        <div key={task.id} className={`overflow-hidden rounded-xl border transition ${isOpen ? 'border-primary-200 bg-primary-50/40' : 'border-slate-200'}`}>
+                                            <button onClick={() => setOpenApplicantTask(isOpen ? null : task.id)} aria-expanded={isOpen}
+                                                className="flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-slate-50/60">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="flex -space-x-2">
+                                                        {task.applicants.slice(0, 3).map(a => <Avatar key={a.application_id} src={a.photo} name={a.name} size="sm" ring />)}
+                                                    </div>
+                                                    <div>
+                                                        <p className="font-semibold text-neutral-darkest">{task.title}</p>
+                                                        <p className="text-sm text-primary">{task.applicant_count} HelpMate{task.applicant_count === 1 ? '' : 's'} applied</p>
+                                                    </div>
+                                                </div>
+                                                <ChevronDown size={18} className={`text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                                            </button>
+                                            {isOpen && (
+                                                <ul className="space-y-2 border-t border-primary-100 p-3">
+                                                    {task.applicants.map(app => (
+                                                        <li key={app.application_id} className="flex flex-col gap-3 rounded-xl bg-white p-3 shadow-soft ring-1 ring-slate-100 sm:flex-row sm:items-center">
+                                                            <div className="flex flex-1 items-center gap-3">
+                                                                <Avatar src={app.photo} name={app.name} />
+                                                                <div className="min-w-0">
+                                                                    <Link to={`/profile/helpmate/${app.id}`} className="font-semibold text-neutral-darkest hover:text-primary">{app.name}</Link>
+                                                                    <p className="flex items-center gap-2 text-xs text-neutral-medium">
+                                                                        {app.rating === 'New' ? <Badge tone="cyan">New</Badge> : <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600"><Star size={12} fill="currentColor" />{Number(app.rating).toFixed(1)}</span>}
+                                                                        {app.skills && <span className="truncate">{Array.isArray(app.skills) ? app.skills.slice(0, 2).join(' · ') : String(app.skills).split(',').slice(0, 2).join(' · ')}</span>}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                            {app.status === 'pending' ? (
+                                                                <div className="flex gap-2">
+                                                                    <Button size="xs" variant="ghost" onClick={() => handleApplicationAction(app.application_id, 'rejected', app.name)} disabled={busy === `app-${app.application_id}`}>Decline</Button>
+                                                                    <Button size="xs" variant="soft" icon={MessageCircle} onClick={() => handleMessage(app.id, app.type, task.id)}>Message</Button>
+                                                                    <Button size="xs" variant="success" icon={CheckCircle2} loading={busy === `app-${app.application_id}`} onClick={() => handleApplicationAction(app.application_id, 'accepted', app.name)}>Hire</Button>
+                                                                </div>
+                                                            ) : <StatusBadge status={app.status === 'accepted' ? 'accepted' : app.status} />}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </Card>
+                </div>
+
+                {/* Right column */}
+                <aside className="space-y-6">
+                    <Card>
+                        <CardHeader title="Payments due" icon={Wallet} action={pendingPayments.length > 0 && <span className="text-sm font-bold text-neutral-darkest">{money(pendingTotal)}</span>} />
+                        {pendingPayments.length === 0 ? (
+                            <div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">
+                                <CheckCircle2 size={20} className="flex-shrink-0" /> You're all paid up.
+                            </div>
+                        ) : (
+                            <ul className="space-y-3">
+                                {pendingPayments.map(pay => (
+                                    <li key={pay.id} className="rounded-xl border border-slate-200 p-4">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-semibold text-neutral-darkest">{pay.task?.title || 'Task payment'}</p>
+                                                <p className="text-xs text-neutral-medium">to {pay.payee?.name || 'HelpMate'}</p>
+                                                {pay.hours_worked && pay.hourly_rate && (
+                                                    <p className="mt-1 text-xs text-neutral-medium">{pay.hours_worked} hrs × {money(pay.hourly_rate)}/hr</p>
+                                                )}
+                                            </div>
+                                            <span className="text-lg font-extrabold text-neutral-darkest">{money(pay.amount)}</span>
+                                        </div>
+                                        <Button size="sm" variant="success" className="mt-3 w-full" loading={busy === `pay-${pay.id}`} onClick={() => handlePayment(pay.id)}>Confirm & pay</Button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        <Link to="/payment" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Payment history <ArrowRight size={14} /></Link>
+                    </Card>
+
+                    <Card className="bg-gradient-to-br from-red-50 to-white">
+                        <div className="flex items-start gap-3">
+                            <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600"><ShieldCheck size={20} /></span>
+                            <div>
+                                <h2 className="font-bold text-neutral-darkest">Stay safe</h2>
+                                <p className="mt-1 text-sm text-neutral-medium">The <span className="font-semibold text-red-600">SOS</span> button at the top alerts your trusted contacts and active HelpMate with your location.</p>
+                                <Link to="/trusted-contacts" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-red-700 hover:underline">Manage trusted contacts <ArrowRight size={14} /></Link>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card>
+                        <CardHeader title="Shortcuts" />
+                        <div className="grid grid-cols-2 gap-2">
+                            {[
+                                { to: '/messages', label: 'Messages', icon: MessageCircle },
+                                { to: '/payment-insights', label: 'Insights', icon: Wallet },
+                                { to: '/resources', label: 'Resources', icon: BookOpen },
+                                { to: `/profile/user/${user?.id}`, label: 'My profile', icon: Users },
+                            ].map(s => (
+                                <Link key={s.label} to={s.to} className="group flex flex-col items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm font-semibold text-neutral-dark transition hover:border-primary-200 hover:bg-primary-50/50">
+                                    <s.icon size={18} className="text-slate-400 group-hover:text-primary" />{s.label}
+                                </Link>
+                            ))}
+                        </div>
+                    </Card>
+
+                    {showPromo && (
+                        <div className="relative overflow-hidden rounded-2xl bg-neutral-darkest p-6 text-white shadow-card">
+                            <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-primary/40 blur-2xl" aria-hidden="true" />
+                            <button onClick={() => { setShowPromo(false); localStorage.setItem('ss_hide_shop_promo', '1'); }} className="absolute right-3 top-3 rounded-lg p-1 text-white/50 hover:bg-white/10 hover:text-white" aria-label="Dismiss"><X size={16} /></button>
+                            <ShoppingBag size={24} className="relative text-violet-300" />
+                            <h2 className="relative mt-3 font-bold">Assistive marketplace</h2>
+                            <p className="relative mt-1 text-sm text-slate-300">Wheelchairs, hearing aids, walkers and more, from trusted vendors.</p>
+                            <Link to="/marketplace" className="relative mt-4 inline-flex items-center gap-1 rounded-lg bg-white px-3.5 py-2 text-sm font-semibold text-neutral-darkest hover:bg-slate-100">Browse products <ArrowRight size={14} /></Link>
+                        </div>
+                    )}
+                </aside>
+            </div>
+
+            <Modal open={reviewModalOpen} onClose={() => setReviewModalOpen(false)} title={`Rate ${reviewData.helperName}`} subtitle="Your review helps others find great HelpMates."
+                footer={<>
+                    <Button variant="ghost" onClick={() => setReviewModalOpen(false)}>Skip</Button>
+                    <Button onClick={submitReview}>Submit review</Button>
+                </>}>
+                <div className="mb-5 flex justify-center gap-1" role="radiogroup" aria-label="Rating">
+                    {[1, 2, 3, 4, 5].map(star => (
+                        <button key={star} role="radio" aria-checked={reviewData.rating === star} aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                            onClick={() => setReviewData({ ...reviewData, rating: star })}
+                            className={`rounded-lg p-1 transition hover:scale-110 ${star <= reviewData.rating ? 'text-amber-400' : 'text-slate-200'}`}>
+                            <Star size={36} fill="currentColor" />
+                        </button>
+                    ))}
+                </div>
+                <p className="mb-4 text-center text-sm font-semibold text-neutral-dark">{['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent!'][reviewData.rating]}</p>
+                <textarea className="block w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/15"
+                    rows="3" placeholder="What went well? (optional)" value={reviewData.comment}
+                    onChange={(e) => setReviewData({ ...reviewData, comment: e.target.value })} />
+            </Modal>
+        </>
     );
 };
 

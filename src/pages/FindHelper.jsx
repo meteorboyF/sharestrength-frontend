@@ -1,130 +1,138 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { Search, MapPin, Star, BadgeCheck, Briefcase, MessageCircle, X, SlidersHorizontal } from 'lucide-react';
 import api from '../services/api';
+import { Button, Card, PageHeader, Avatar, EmptyState, Skeleton, inputCls, money, notify } from '../components/ui';
+
+const SKILL_CHIPS = ['Mobility Support', 'Transport & Errands', 'Household Help', 'Companionship', 'Tech & Admin', 'Sign Language', 'Nursing'];
 
 const FindHelper = () => {
+    const navigate = useNavigate();
     const [helpers, setHelpers] = useState([]);
     const [search, setSearch] = useState('');
+    const [query, setQuery] = useState('');
     const [skillFilter, setSkillFilter] = useState('');
+    const [sort, setSort] = useState('rating');
     const [loading, setLoading] = useState(true);
 
+    // Debounce typing so we don't refetch on every keystroke.
     useEffect(() => {
-        fetchHelpers();
-    }, [search, skillFilter]); // Auto-refresh on type (debouncing recommended normally but keep simple)
+        const id = setTimeout(() => setQuery(search), 250);
+        return () => clearTimeout(id);
+    }, [search]);
 
-    const fetchHelpers = async () => {
+    useEffect(() => {
+        let alive = true;
         setLoading(true);
-        try {
-            const params = {};
-            if (search) params.search = search;
-            if (skillFilter) params.skill = skillFilter;
+        const params = {};
+        if (query) params.search = query;
+        if (skillFilter) params.skill = skillFilter;
+        api.get('/helpers', { params })
+            .then(res => { if (alive) setHelpers(res.data); })
+            .catch(err => console.error('Failed to fetch helpers:', err))
+            .finally(() => { if (alive) setLoading(false); });
+        return () => { alive = false; };
+    }, [query, skillFilter]);
 
-            const response = await api.get('/helpers', { params });
-            setHelpers(response.data);
-        } catch (error) {
-            console.error('Failed to fetch helpers:', error);
-        } finally {
-            setLoading(false);
+    const sorted = [...helpers].sort((a, b) => {
+        if (sort === 'price') return (a.hourly_rate || 0) - (b.hourly_rate || 0);
+        if (sort === 'jobs') return (b.completed_jobs || 0) - (a.completed_jobs || 0);
+        return (b.rating || 0) - (a.rating || 0);
+    });
+
+    const message = async (helper) => {
+        try {
+            const res = await api.post('/conversations/get-or-create', { other_user_id: helper.id, other_user_type: 'helper' });
+            navigate(`/messages/${res.data.id}`);
+        } catch {
+            notify.error('Could not start chat. Please try again.');
         }
     };
 
+    const skillsOf = (h) => (h.skills ? String(h.skills).split(',').map(s => s.trim()).filter(Boolean) : []);
+
     return (
-        <div className="min-h-screen bg-neutral-light font-sans text-neutral-dark pb-12">
-            {/* Header */}
-            <header className="bg-white shadow-sm sticky top-0 z-40">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-                    <Link to="/dashboard" className="text-primary hover:text-primary-dark font-medium flex items-center gap-1">
-                        &larr; Back
-                    </Link>
-                    <h1 className="text-xl font-bold text-neutral-darkest">Find a HelpMate</h1>
-                    <div className="w-16"></div>
-                </div>
-            </header>
+        <>
+            <PageHeader eyebrow="Community" title="Find a HelpMate" subtitle="Browse verified caregivers, check their reviews, and hire directly." />
 
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 animate-fade-in-up">
-
-                {/* Search & Filter */}
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-neutral-100 mb-8 flex flex-col md:flex-row gap-4">
-                    <div className="flex-1">
-                        <label className="block text-xs font-bold text-neutral-500 uppercase mb-1">Search</label>
-                        <div className="relative">
-                            <input
-                                type="text"
-                                placeholder="Search by name, email, or keywords..."
-                                className="w-full border border-neutral-300 rounded-lg pl-10 pr-4 py-2 focus:ring-2 focus:ring-primary focus:border-primary"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                            />
-                            <svg className="w-5 h-5 text-neutral-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                        </div>
+            <Card className="mb-6">
+                <div className="flex flex-col gap-3 md:flex-row">
+                    <div className="relative flex-1">
+                        <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input type="search" aria-label="Search HelpMates" placeholder="Search by name, skill, location or keyword…" className={`${inputCls} pl-11`} value={search} onChange={(e) => setSearch(e.target.value)} />
                     </div>
-                    <div className="flex-1">
-                        <label className="block text-xs font-bold text-neutral-500 uppercase mb-1">Filter by Skill</label>
-                        <div className="relative">
-                            <input
-                                type="text"
-                                placeholder="e.g. Nursing, Driving, Cooking..."
-                                className="w-full border border-neutral-300 rounded-lg pl-10 pr-4 py-2 focus:ring-2 focus:ring-primary focus:border-primary"
-                                value={skillFilter}
-                                onChange={(e) => setSkillFilter(e.target.value)}
-                            />
-                            <svg className="w-5 h-5 text-neutral-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
-                        </div>
+                    <div className="relative md:w-56">
+                        <SlidersHorizontal size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)} className={`${inputCls} pl-10`}>
+                            <option value="rating">Top rated</option>
+                            <option value="jobs">Most experienced</option>
+                            <option value="price">Lowest rate</option>
+                        </select>
                     </div>
                 </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                    {SKILL_CHIPS.map(s => {
+                        const active = skillFilter === s;
+                        return (
+                            <button key={s} onClick={() => setSkillFilter(active ? '' : s)} aria-pressed={active}
+                                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition ${active ? 'bg-primary text-white shadow-glow' : 'bg-slate-100 text-slate-600 hover:bg-primary-50 hover:text-primary'}`}>
+                                {s}{active && <X size={12} />}
+                            </button>
+                        );
+                    })}
+                </div>
+            </Card>
 
-                {/* Grid */}
-                {loading ? (
-                    <div className="text-center py-12">
-                        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-                        <p className="text-neutral-500">Finding matches...</p>
-                    </div>
-                ) : helpers.length === 0 ? (
-                    <div className="text-center py-12 bg-white rounded-xl border border-dashed border-neutral-300">
-                        <p className="text-neutral-500">No helpers found matching your criteria.</p>
-                    </div>
-                ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {helpers.map(helper => (
-                            <div key={helper.id} className="bg-white rounded-xl shadow-sm border border-neutral-200 overflow-hidden hover:shadow-md transition flex flex-col">
-                                <div className="p-6 flex-1">
-                                    <div className="flex items-start justify-between mb-4">
-                                        <div className="flex items-center gap-3">
-                                            <img src={helper.profile_photo || 'https://placehold.co/150'} alt={helper.name} className="w-12 h-12 rounded-full object-cover border border-neutral-100" />
-                                            <div>
-                                                <h3 className="font-bold text-neutral-darkest">{helper.name}</h3>
-                                                <p className="text-xs text-neutral-500">{helper.location || 'Remote'}</p>
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-1 bg-yellow-50 px-2 py-1 rounded text-yellow-700 text-xs font-bold">
-                                            <span>★</span>
-                                            <span>{helper.rating || 'New'}</span>
-                                        </div>
-                                    </div>
+            <p className="mb-4 text-sm text-neutral-medium" aria-live="polite">
+                {loading ? 'Searching…' : `${sorted.length} HelpMate${sorted.length === 1 ? '' : 's'} available`}
+            </p>
 
-                                    <div className="mb-4">
-                                        <p className="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2">Skills</p>
-                                        <div className="flex flex-wrap gap-1">
-                                            {helper.skills ? helper.skills.split(',').slice(0, 4).map((skill, i) => (
-                                                <span key={i} className="bg-neutral-100 text-neutral-600 text-xs px-2 py-1 rounded-md">{skill.trim()}</span>
-                                            )) : <span className="text-xs text-neutral-400">No skills listed</span>}
-                                        </div>
-                                    </div>
+            {loading ? (
+                <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-72 rounded-2xl" />)}</div>
+            ) : sorted.length === 0 ? (
+                <EmptyState icon={Search} title="No HelpMates match your search" description="Try a different keyword or clear the skill filter."
+                    action={<Button variant="secondary" size="sm" onClick={() => { setSearch(''); setSkillFilter(''); }}>Clear filters</Button>} />
+            ) : (
+                <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                    {sorted.map(helper => (
+                        <Card key={helper.id} padded={false} className="group flex flex-col overflow-hidden transition hover:-translate-y-1 hover:shadow-lift">
+                            <div className="h-16 bg-gradient-to-r from-primary-100 via-violet-50 to-emerald-50" />
+                            <div className="-mt-9 flex-1 px-5 pb-5">
+                                <div className="flex items-end justify-between">
+                                    <Avatar src={helper.profile_photo} name={helper.name} size="lg" ring className="!h-16 !w-16" />
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200">
+                                        <Star size={12} fill="currentColor" />{helper.rating ? Number(helper.rating).toFixed(1) : 'New'}
+                                    </span>
                                 </div>
-                                <div className="p-4 bg-neutral-50 border-t border-neutral-100 grid grid-cols-2 gap-3">
-                                    <Link to={`/profile/helpmate/${helper.id}`} className="bg-white border border-neutral-200 text-neutral-700 text-center py-2 rounded-lg text-sm font-semibold hover:bg-neutral-100 transition">
-                                        View Profile
-                                    </Link>
-                                    <Link to={`/post-task?helper=${helper.id}`} className="bg-primary text-white text-center py-2 rounded-lg text-sm font-semibold hover:bg-primary-dark transition">
-                                        Hire
-                                    </Link>
+                                <div className="mt-3 flex items-center gap-1.5">
+                                    <h3 className="text-lg font-bold text-neutral-darkest">{helper.name}</h3>
+                                    {helper.is_verified && <BadgeCheck size={18} className="text-primary" aria-label="Verified" />}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-medium">
+                                    <span className="inline-flex items-center gap-1"><MapPin size={12} />{helper.location || 'Remote'}</span>
+                                    {helper.completed_jobs != null && <span className="inline-flex items-center gap-1"><Briefcase size={12} />{helper.completed_jobs} jobs</span>}
+                                </div>
+                                {helper.bio && <p className="mt-3 line-clamp-2 text-sm text-neutral-medium">{helper.bio}</p>}
+                                <div className="mt-3 flex flex-wrap gap-1.5">
+                                    {skillsOf(helper).slice(0, 3).map(skill => (
+                                        <span key={skill} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{skill}</span>
+                                    ))}
+                                    {skillsOf(helper).length > 3 && <span className="rounded-md px-1 py-0.5 text-xs text-slate-400">+{skillsOf(helper).length - 3}</span>}
                                 </div>
                             </div>
-                        ))}
-                    </div>
-                )}
-            </main>
-        </div>
+                            <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+                                <div className="mr-auto">
+                                    {helper.hourly_rate && <p className="text-sm"><span className="text-lg font-extrabold text-neutral-darkest">{money(helper.hourly_rate)}</span><span className="text-neutral-medium">/hr</span></p>}
+                                </div>
+                                <Button size="sm" variant="ghost" onClick={() => message(helper)} aria-label={`Message ${helper.name}`}><MessageCircle size={16} /></Button>
+                                <Button size="sm" variant="secondary" to={`/profile/helpmate/${helper.id}`}>Profile</Button>
+                                <Button size="sm" to={`/post-task?helper=${helper.id}`}>Hire</Button>
+                            </div>
+                        </Card>
+                    ))}
+                </div>
+            )}
+        </>
     );
 };
 

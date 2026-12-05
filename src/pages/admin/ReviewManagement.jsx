@@ -1,26 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Star, Trash2, Search, MessageSquareQuote } from 'lucide-react';
 import api from '../../services/api';
-import { ArrowLeft, Star, Trash2, Search } from 'lucide-react';
+import { Button, Card, PageHeader, Avatar, EmptyState, Skeleton, inputCls, notify, confirmDialog } from '../../components/ui';
+
+const Stars = ({ n, size = 14 }) => (
+    <span className="inline-flex text-amber-400" aria-label={`${n} out of 5 stars`}>
+        {[1, 2, 3, 4, 5].map(i => <Star key={i} size={size} fill={i <= n ? 'currentColor' : 'none'} className={i <= n ? '' : 'text-slate-200'} />)}
+    </span>
+);
 
 const ReviewManagement = () => {
-    const navigate = useNavigate();
-    const [reviews, setReviews] = useState([]);
+    const [all, setAll] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterRating, setFilterRating] = useState('all');
 
-    useEffect(() => {
-        fetchReviews();
-    }, [searchTerm, filterRating]);
-
     const fetchReviews = async () => {
         try {
-            const params = {};
-            if (searchTerm) params.search = searchTerm;
-            if (filterRating !== 'all') params.rating = filterRating;
-            const response = await api.get('/admin/reviews', { params });
-            setReviews(response.data.data || response.data);
+            const response = await api.get('/admin/reviews');
+            setAll(response.data.data || response.data);
         } catch (error) {
             console.error('Failed to fetch reviews:', error);
         } finally {
@@ -28,105 +26,75 @@ const ReviewManagement = () => {
         }
     };
 
-    const handleDelete = async (reviewId) => {
-        if (!confirm('Delete this review? This action cannot be undone.')) return;
+    useEffect(() => { fetchReviews(); }, []);
+
+    const handleDelete = async (review) => {
+        const ok = await confirmDialog({ title: 'Delete this review?', message: `The ${review.rating}-star review for ${review.reviewee?.name || 'this HelpMate'} will be removed and their rating recalculated.`, confirmLabel: 'Delete review', tone: 'danger' });
+        if (!ok) return;
         try {
-            await api.delete(`/admin/reviews/${reviewId}`);
-            alert('Review deleted successfully');
+            await api.delete(`/admin/reviews/${review.id}`);
+            notify.success('Review deleted.');
             fetchReviews();
-        } catch (error) {
-            alert('Failed to delete review');
+        } catch {
+            notify.error('Failed to delete review.');
         }
     };
 
+    const avg = all.length ? all.reduce((s, r) => s + Number(r.rating), 0) / all.length : 0;
+    const dist = [5, 4, 3, 2, 1].map(n => ({ n, count: all.filter(r => Number(r.rating) === n).length }));
+    const shown = all
+        .filter(r => filterRating === 'all' || String(r.rating) === filterRating)
+        .filter(r => !searchTerm || `${r.comment} ${r.reviewer?.name} ${r.reviewee?.name} ${r.task?.title}`.toLowerCase().includes(searchTerm.toLowerCase()));
+
     return (
-        <div className="min-h-screen bg-slate-50 pb-12">
-            <header className="bg-white shadow-sm border-b">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-                    <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-slate-600 hover:text-primary">
-                        <ArrowLeft size={20} />
-                        Back
-                    </button>
-                    <div className="flex items-center gap-2">
-                        <Star className="text-yellow-500" size={24} />
-                        <h1 className="text-xl font-bold">Review Management</h1>
+        <>
+            <PageHeader eyebrow="Administration" title="Reviews" subtitle="Moderate feedback left for HelpMates. Remove anything abusive or fake." />
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <Card className="h-fit">
+                    <p className="text-sm font-medium text-neutral-medium">Average rating</p>
+                    <div className="mt-1 flex items-end gap-3">
+                        <p className="text-5xl font-extrabold tracking-tight text-neutral-darkest">{avg.toFixed(1)}</p>
+                        <div className="pb-2"><Stars n={Math.round(avg)} size={18} /><p className="text-xs text-neutral-medium">{all.length} reviews</p></div>
                     </div>
-                    <div className="w-16"></div>
-                </div>
-            </header>
-
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                <div className="bg-white rounded-xl p-6 shadow-sm border mb-6">
-                    <div className="flex gap-4">
-                        <div className="flex-1 relative">
-                            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" size={20} />
-                            <input type="text" placeholder="Search comments..." value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                                className="w-full pl-10 pr-4 py-2 border rounded-lg" />
-                        </div>
-                        <select value={filterRating} onChange={(e) => setFilterRating(e.target.value)}
-                            className="px-4 py-2 border rounded-lg">
-                            <option value="all">All Ratings</option>
-                            <option value="5">5 Stars</option>
-                            <option value="4">4 Stars</option>
-                            <option value="3">3 Stars</option>
-                            <option value="2">2 Stars</option>
-                            <option value="1">1 Star</option>
-                        </select>
+                    <div className="mt-6 space-y-2">
+                        {dist.map(({ n, count }) => (
+                            <button key={n} onClick={() => setFilterRating(filterRating === String(n) ? 'all' : String(n))} aria-pressed={filterRating === String(n)}
+                                className={`flex w-full items-center gap-3 rounded-lg px-2 py-1 text-sm transition ${filterRating === String(n) ? 'bg-primary-50' : 'hover:bg-slate-50'}`}>
+                                <span className="w-8 font-semibold text-neutral-dark">{n} ★</span>
+                                <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"><span className="block h-full rounded-full bg-amber-400" style={{ width: `${all.length ? (count / all.length) * 100 : 0}%` }} /></span>
+                                <span className="w-6 text-right tabular-nums text-neutral-medium">{count}</span>
+                            </button>
+                        ))}
                     </div>
-                </div>
+                    {filterRating !== 'all' && <Button size="xs" variant="ghost" className="mt-3" onClick={() => setFilterRating('all')}>Clear filter</Button>}
+                </Card>
 
-                <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-                    {loading ? (
-                        <div className="flex justify-center items-center py-12">
-                            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-                        </div>
-                    ) : (
-                        <table className="w-full">
-                            <thead className="bg-slate-50">
-                                <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">ID</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Task</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Reviewer</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Helper</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Rating</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Comment</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y">
-                                {reviews.length === 0 ? (
-                                    <tr><td colSpan="7" className="px-6 py-12 text-center text-slate-500">No reviews found</td></tr>
-                                ) : (
-                                    reviews.map((review) => (
-                                        <tr key={review.id} className="hover:bg-slate-50">
-                                            <td className="px-6 py-4 text-sm">{review.id}</td>
-                                            <td className="px-6 py-4 text-sm">{review.task?.title || 'N/A'}</td>
-                                            <td className="px-6 py-4 text-sm">{review.reviewer?.name || 'N/A'}</td>
-                                            <td className="px-6 py-4 text-sm">{review.reviewee?.name || 'N/A'}</td>
-                                            <td className="px-6 py-4">
-                                                <div className="flex items-center gap-1">
-                                                    <Star className="text-yellow-500" size={16} fill="currentColor" />
-                                                    <span className="font-medium">{review.rating}</span>
-                                                </div>
-                                            </td>
-                                            <td className="px-6 py-4 text-sm text-slate-600 max-w-xs truncate">{review.comment || 'No comment'}</td>
-                                            <td className="px-6 py-4">
-                                                <button onClick={() => handleDelete(review.id)}
-                                                    className="flex items-center gap-1 px-3 py-1 bg-red-50 text-red-700 rounded-lg hover:bg-red-100 text-xs font-medium">
-                                                    <Trash2 size={14} />
-                                                    Delete
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    )}
+                <div className="space-y-4 lg:col-span-2">
+                    <div className="relative">
+                        <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input type="search" aria-label="Search reviews" placeholder="Search comments, people or tasks…" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className={`${inputCls} pl-10`} />
+                    </div>
+                    {loading ? [0, 1, 2].map(i => <Skeleton key={i} className="h-32 rounded-2xl" />) : shown.length === 0 ? (
+                        <EmptyState icon={MessageSquareQuote} title="No reviews found" />
+                    ) : shown.map(r => (
+                        <Card key={r.id}>
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-3">
+                                    <Avatar src={r.reviewer?.profile_photo} name={r.reviewer?.name} />
+                                    <div>
+                                        <p className="text-sm"><span className="font-semibold text-neutral-darkest">{r.reviewer?.name || 'Member'}</span> <span className="text-neutral-medium">reviewed</span> <span className="font-semibold text-neutral-darkest">{r.reviewee?.name || 'HelpMate'}</span></p>
+                                        <div className="flex items-center gap-2"><Stars n={Number(r.rating)} /><span className="text-xs text-neutral-medium">{r.created_at && new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
+                                    </div>
+                                </div>
+                                <Button size="xs" variant="ghost" icon={Trash2} className="text-red-600 hover:bg-red-50" onClick={() => handleDelete(r)} aria-label="Delete review">Delete</Button>
+                            </div>
+                            {r.comment && <p className="mt-3 text-sm leading-relaxed text-neutral-dark">“{r.comment}”</p>}
+                            {r.task?.title && <p className="mt-3 text-xs text-neutral-medium">Task: {r.task.title}</p>}
+                        </Card>
+                    ))}
                 </div>
-            </main>
-        </div>
+            </div>
+        </>
     );
 };
 

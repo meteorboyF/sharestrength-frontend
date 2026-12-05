@@ -1,24 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { CreditCard, CheckCircle2, Clock, DollarSign, Search, ArrowRight } from 'lucide-react';
 import api from '../../services/api';
-import { ArrowLeft, DollarSign, Filter } from 'lucide-react';
+import { Button, Card, PageHeader, StatCard, StatusBadge, Avatar, EmptyState, Skeleton, Tabs, inputCls, money, notify, confirmDialog } from '../../components/ui';
 
 const PaymentManagement = () => {
-    const navigate = useNavigate();
-    const [payments, setPayments] = useState([]);
+    const [all, setAll] = useState([]);
     const [loading, setLoading] = useState(true);
     const [filterStatus, setFilterStatus] = useState('all');
-
-    useEffect(() => {
-        fetchPayments();
-    }, [filterStatus]);
+    const [q, setQ] = useState('');
+    const [busy, setBusy] = useState(null);
 
     const fetchPayments = async () => {
         try {
-            const params = {};
-            if (filterStatus !== 'all') params.status = filterStatus;
-            const response = await api.get('/admin/payments', { params });
-            setPayments(response.data.data || response.data);
+            const response = await api.get('/admin/payments');
+            setAll(response.data.data || response.data);
         } catch (error) {
             console.error('Failed to fetch payments:', error);
         } finally {
@@ -26,76 +21,96 @@ const PaymentManagement = () => {
         }
     };
 
+    useEffect(() => { fetchPayments(); }, []);
+
+    const approve = async (p) => {
+        const ok = await confirmDialog({ title: `Mark ${money(p.amount)} as paid?`, message: `Use this when ${p.payer?.name || 'the member'} has paid ${p.payee?.name || 'the HelpMate'} outside the app.`, confirmLabel: 'Mark as paid' });
+        if (!ok) return;
+        setBusy(p.id);
+        try {
+            await api.put(`/admin/payments/${p.id}/approve`);
+            notify.success('Payment marked as paid.');
+            fetchPayments();
+        } catch {
+            notify.error('Could not update the payment.');
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const sum = (arr) => arr.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const paid = all.filter(p => p.status === 'paid');
+    const pending = all.filter(p => p.status === 'pending');
+    const shown = all
+        .filter(p => filterStatus === 'all' || p.status === filterStatus)
+        .filter(p => !q || `${p.task?.title} ${p.payer?.name} ${p.payee?.name}`.toLowerCase().includes(q.toLowerCase()));
+
     return (
-        <div className="min-h-screen bg-slate-50 pb-12">
-            <header className="bg-white shadow-sm border-b">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-                    <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-slate-600 hover:text-primary">
-                        <ArrowLeft size={20} />
-                        Back
-                    </button>
-                    <div className="flex items-center gap-2">
-                        <DollarSign className="text-green-600" size={24} />
-                        <h1 className="text-xl font-bold">Payment Management</h1>
+        <>
+            <PageHeader eyebrow="Administration" title="Payments" subtitle="Every transaction between members and HelpMates." />
+            <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard label="Total volume" value={loading ? '–' : money(sum(all))} icon={DollarSign} tone="violet" />
+                <StatCard label="Paid" value={loading ? '–' : money(sum(paid))} icon={CheckCircle2} tone="green" hint={`${paid.length} transactions`} />
+                <StatCard label="Pending" value={loading ? '–' : money(sum(pending))} icon={Clock} tone="amber" hint={`${pending.length} awaiting payment`} />
+                <StatCard label="Avg. payment" value={loading ? '–' : money(all.length ? sum(all) / all.length : 0)} icon={CreditCard} tone="blue" />
+            </div>
+
+            <Card padded={false} className="overflow-hidden">
+                <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                    <Tabs value={filterStatus} onChange={setFilterStatus} tabs={[
+                        { value: 'all', label: 'All', count: all.length }, { value: 'paid', label: 'Paid', count: paid.length }, { value: 'pending', label: 'Pending', count: pending.length },
+                    ]} />
+                    <div className="relative sm:w-72">
+                        <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input type="search" aria-label="Search payments" placeholder="Search task or person…" value={q} onChange={(e) => setQ(e.target.value)} className={`${inputCls} py-2 pl-10`} />
                     </div>
-                    <div className="w-16"></div>
                 </div>
-            </header>
-
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                <div className="bg-white rounded-xl p-6 shadow-sm border mb-6">
-                    <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}
-                        className="px-4 py-2 border rounded-lg">
-                        <option value="all">All Payments</option>
-                        <option value="paid">Paid Only</option>
-                        <option value="pending">Pending Only</option>
-                    </select>
-                </div>
-
-                <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-                    {loading ? (
-                        <div className="flex justify-center items-center py-12">
-                            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-                        </div>
-                    ) : (
-                        <table className="w-full">
-                            <thead className="bg-slate-50">
+                {loading ? (
+                    <div className="space-y-3 p-5">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}</div>
+                ) : shown.length === 0 ? (
+                    <div className="p-5"><EmptyState icon={CreditCard} title="No payments found" /></div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead className="bg-slate-50/80 text-xs uppercase tracking-wider text-neutral-medium">
                                 <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">ID</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Task</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">User</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Helper</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Amount</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Status</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Date</th>
+                                    <th scope="col" className="px-5 py-3 font-semibold">Task</th>
+                                    <th scope="col" className="hidden px-5 py-3 font-semibold md:table-cell">From → To</th>
+                                    <th scope="col" className="hidden px-5 py-3 font-semibold lg:table-cell">Date</th>
+                                    <th scope="col" className="px-5 py-3 font-semibold">Status</th>
+                                    <th scope="col" className="px-5 py-3 text-right font-semibold">Amount</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y">
-                                {payments.length === 0 ? (
-                                    <tr><td colSpan="7" className="px-6 py-12 text-center text-slate-500">No payments found</td></tr>
-                                ) : (
-                                    payments.map((payment) => (
-                                        <tr key={payment.id} className="hover:bg-slate-50">
-                                            <td className="px-6 py-4 text-sm">{payment.id}</td>
-                                            <td className="px-6 py-4 text-sm">{payment.task?.title || 'N/A'}</td>
-                                            <td className="px-6 py-4 text-sm">{payment.payer?.name || 'N/A'}</td>
-                                            <td className="px-6 py-4 text-sm">{payment.payee?.name || 'N/A'}</td>
-                                            <td className="px-6 py-4 text-sm font-bold">${parseFloat(payment.amount || 0).toFixed(2)}</td>
-                                            <td className="px-6 py-4">
-                                                <span className={`px-2 py-1 text-xs font-semibold rounded-full ${payment.status === 'paid' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                                                    {payment.status}
-                                                </span>
-                                            </td>
-                                            <td className="px-6 py-4 text-sm text-slate-600">{new Date(payment.created_at).toLocaleDateString()}</td>
-                                        </tr>
-                                    ))
-                                )}
+                            <tbody className="divide-y divide-slate-100">
+                                {shown.map(p => (
+                                    <tr key={p.id} className="hover:bg-slate-50/60">
+                                        <td className="px-5 py-3.5">
+                                            <p className="font-semibold text-neutral-darkest">{p.task?.title || 'Task payment'}</p>
+                                            <p className="text-xs text-neutral-medium">#{String(p.id).padStart(5, '0')}{p.hours_worked ? ` · ${p.hours_worked} hrs` : ''}</p>
+                                        </td>
+                                        <td className="hidden px-5 py-3.5 md:table-cell">
+                                            <div className="flex items-center gap-2 text-neutral-dark">
+                                                <Avatar src={p.payer?.profile_photo} name={p.payer?.name} size="sm" />
+                                                <span className="max-w-[100px] truncate">{p.payer?.name || '—'}</span>
+                                                <ArrowRight size={14} className="text-slate-300" />
+                                                <Avatar src={p.payee?.profile_photo} name={p.payee?.name} size="sm" />
+                                                <span className="max-w-[100px] truncate">{p.payee?.name || '—'}</span>
+                                            </div>
+                                        </td>
+                                        <td className="hidden whitespace-nowrap px-5 py-3.5 text-neutral-medium lg:table-cell">{new Date(p.paid_at || p.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                                        <td className="px-5 py-3.5"><StatusBadge status={p.status} /></td>
+                                        <td className="px-5 py-3.5 text-right">
+                                            <p className="font-bold tabular-nums text-neutral-darkest">{money(p.amount)}</p>
+                                            {p.status === 'pending' && <Button size="xs" variant="soft" className="mt-1" loading={busy === p.id} onClick={() => approve(p)}>Mark paid</Button>}
+                                        </td>
+                                    </tr>
+                                ))}
                             </tbody>
                         </table>
-                    )}
-                </div>
-            </main>
-        </div>
+                    </div>
+                )}
+            </Card>
+        </>
     );
 };
 

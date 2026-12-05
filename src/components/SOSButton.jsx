@@ -61,7 +61,7 @@ const SOSButton = () => {
         <>
             <button
                 onClick={() => setOpen(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-red-200 hover:bg-red-700 transition animate-pulse-slow"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-b from-red-500 to-red-600 px-4 text-sm font-bold text-white shadow-md shadow-red-200 hover:from-red-600 hover:to-red-700 transition animate-pulse-slow"
                 aria-label="Emergency SOS"
             >
                 <Siren size={18} /> SOS

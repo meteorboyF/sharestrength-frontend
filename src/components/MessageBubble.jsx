@@ -23,7 +23,7 @@ const MessageBubble = ({ message, isOwnMessage }) => {
                 )}
                 <div
                     className={`p-4 rounded-2xl text-sm leading-relaxed shadow-sm ${isOwnMessage
-                            ? 'bg-blue-600 text-white rounded-tr-none'
+                            ? 'bg-primary text-white rounded-tr-none'
                             : 'bg-gray-100 text-gray-800 rounded-tl-none'
                         }`}
                 >
@@ -32,7 +32,7 @@ const MessageBubble = ({ message, isOwnMessage }) => {
                 <div className={`flex items-center gap-1.5 px-1 ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
                     <span className="text-[10px] font-medium text-slate-400">{formatTime(message.created_at)}</span>
                     {isOwnMessage && (
-                        <CheckCheck size={12} className={message.read_at ? 'text-blue-500' : 'text-slate-300'} />
+                        <CheckCheck size={12} className={message.read_at ? 'text-violet-1000' : 'text-slate-300'} />
                     )}
                 </div>
             </div>

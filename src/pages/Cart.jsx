@@ -1,92 +1,71 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { Button, Card, PageHeader, EmptyState, money, notify } from '../components/ui';
 
 const Cart = () => {
-  const { cart, removeFromCart, updateQuantity, cartTotal } = useCart();
+  const { cart, removeFromCart, updateQuantity, cartTotal, cartCount } = useCart();
   const navigate = useNavigate();
 
   if (cart.length === 0) {
     return (
-      <div className="min-h-screen bg-neutral-light flex flex-col items-center justify-center p-4">
-        <h2 className="text-2xl font-bold text-neutral-darkest mb-4">Your Cart is Empty</h2>
-        <Link to="/marketplace" className="bg-primary text-white px-6 py-3 rounded-lg font-bold hover:bg-primary-dark transition">
-          Browse Marketplace
-        </Link>
-      </div>
+      <>
+        <PageHeader title="Your cart" />
+        <Card><EmptyState icon={ShoppingBag} title="Your cart is empty" description="Browse assistive devices and tools from trusted vendors." action={<Button to="/marketplace" icon={ShoppingBag}>Browse the marketplace</Button>} /></Card>
+      </>
     );
   }
 
+  const checkout = () => navigate(localStorage.getItem('token') ? '/checkout' : '/login', { state: { from: '/checkout' } });
+
   return (
-    <div className="min-h-screen bg-neutral-light p-4 sm:p-8 font-sans">
-      <div className="max-w-6xl mx-auto">
-        <h1 className="text-3xl font-extrabold text-neutral-darkest mb-8">Shopping Cart</h1>
-
-        <div className="flex flex-col lg:flex-row gap-8">
-          {/* Cart Items */}
-          <div className="lg:w-2/3 space-y-4">
-            {cart.map((item) => (
-              <div key={item.product_id} className="bg-white p-4 rounded-xl shadow-sm border border-neutral-200 flex items-center gap-4">
-                <img
-                  src={item.image_url}
-                  alt={item.name}
-                  className="w-20 h-20 object-cover rounded-lg bg-gray-50"
-                  onError={(e) => { e.target.src = 'https://placehold.co/100x100?text=Item'; }}
-                />
-
-                <div className="flex-grow">
-                  <h3 className="font-bold text-neutral-darkest">{item.name}</h3>
-                  <p className="text-sm text-neutral-medium">{item.vendor}</p>
-                  <p className="text-primary font-bold mt-1">${item.price.toFixed(2)}</p>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <button onClick={() => updateQuantity(item.product_id, -1)} className="w-8 h-8 rounded-full bg-neutral-100 flex items-center justify-center hover:bg-neutral-200 font-bold">-</button>
-                  <span className="font-bold w-4 text-center">{item.quantity}</span>
-                  <button onClick={() => updateQuantity(item.product_id, 1)} className="w-8 h-8 rounded-full bg-neutral-100 flex items-center justify-center hover:bg-neutral-200 font-bold">+</button>
-                </div>
-
-                <button onClick={() => removeFromCart(item.product_id)} className="text-red-500 hover:text-red-700 p-2">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {/* Summary / Checkout */}
-          <div className="lg:w-1/3">
-            <div className="bg-white p-6 rounded-xl shadow-lg border border-neutral-200 sticky top-8">
-              <h2 className="text-xl font-bold mb-4 border-b border-neutral-100 pb-4">Order Summary</h2>
-
-              <div className="flex justify-between mb-2 text-neutral-dark">
-                <span>Subtotal</span>
-                <span>${cartTotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between mb-4 text-neutral-dark">
-                <span>Shipping</span>
-                <span>Free</span>
-              </div>
-
-              <div className="flex justify-between mb-6 text-xl font-extrabold text-neutral-darkest border-t border-neutral-100 pt-4">
-                <span>Total</span>
-                <span>${cartTotal.toFixed(2)}</span>
-              </div>
-
-              <button
-                onClick={() => navigate('/checkout')}
-                className="w-full bg-green-600 text-white font-bold py-3 rounded-lg hover:bg-green-700 transition shadow-md"
-              >
-                Proceed to Checkout
-              </button>
-
-              <Link to="/marketplace" className="block text-center mt-4 text-sm text-neutral-500 hover:text-primary">
-                Continue Shopping
+    <>
+      <PageHeader title="Your cart" subtitle={`${cartCount} item${cartCount === 1 ? '' : 's'}`} actions={<Button variant="ghost" to="/marketplace">Continue shopping</Button>} />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-3 lg:col-span-2">
+          {cart.map(item => (
+            <Card key={item.product_id} className="flex gap-4 !p-4">
+              <Link to={`/marketplace/product/${item.product_id}`} className="flex-shrink-0">
+                <img src={item.image_url} alt={item.name} className="h-24 w-24 rounded-xl object-cover sm:h-28 sm:w-28" />
               </Link>
-            </div>
-          </div>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-primary">{item.vendor}</p>
+                    <Link to={`/marketplace/product/${item.product_id}`} className="font-bold text-neutral-darkest hover:text-primary">{item.name}</Link>
+                    <p className="text-sm text-neutral-medium">{money(item.price)} each</p>
+                  </div>
+                  <p className="text-lg font-extrabold text-neutral-darkest">{money(item.price * item.quantity)}</p>
+                </div>
+                <div className="mt-auto flex items-center justify-between pt-3">
+                  <div className="flex h-9 items-center rounded-lg border border-slate-200" role="group" aria-label={`Quantity of ${item.name}`}>
+                    <button onClick={() => updateQuantity(item.product_id, -1)} disabled={item.quantity <= 1} className="flex h-full w-9 items-center justify-center text-neutral-dark hover:text-primary disabled:opacity-30" aria-label="Decrease"><Minus size={14} /></button>
+                    <span className="w-8 text-center text-sm font-bold tabular-nums">{item.quantity}</span>
+                    <button onClick={() => updateQuantity(item.product_id, 1)} className="flex h-full w-9 items-center justify-center text-neutral-dark hover:text-primary" aria-label="Increase"><Plus size={14} /></button>
+                  </div>
+                  <button onClick={() => { removeFromCart(item.product_id); notify.info(`${item.name} removed from your cart.`); }} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-50"><Trash2 size={15} />Remove</button>
+                </div>
+              </div>
+            </Card>
+          ))}
         </div>
+
+        <aside>
+          <Card className="lg:sticky lg:top-24">
+            <h2 className="text-lg font-bold text-neutral-darkest">Order summary</h2>
+            <p className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-medium text-emerald-800"><Truck size={14} />Free delivery in 3–5 business days</p>
+            <dl className="mt-5 space-y-3 text-sm">
+              <div className="flex justify-between"><dt className="text-neutral-medium">Subtotal</dt><dd className="font-semibold">{money(cartTotal)}</dd></div>
+              <div className="flex justify-between"><dt className="text-neutral-medium">Delivery</dt><dd className="font-semibold text-emerald-600">Free</dd></div>
+              <div className="flex justify-between border-t border-slate-100 pt-3 text-base"><dt className="font-bold">Total</dt><dd className="text-xl font-extrabold">{money(cartTotal)}</dd></div>
+            </dl>
+            <Button size="lg" className="mt-6 w-full" onClick={checkout}>Checkout <ArrowRight size={16} /></Button>
+            <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-neutral-medium"><ShieldCheck size={14} className="text-emerald-600" />Secure checkout</p>
+          </Card>
+        </aside>
       </div>
-    </div>
+    </>
   );
 };
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Search, MoreVertical } from 'lucide-react';
+import { Search } from 'lucide-react';
 import ConversationListItem from '../components/ConversationListItem';
 import ChatWindow from '../components/ChatWindow';
 import { getConversations } from '../services/api';
@@ -62,7 +62,7 @@ const Messages = () => {
     );
 
     return (
-        <div className="flex h-screen bg-slate-50 text-slate-900 font-sans antialiased overflow-hidden">
+        <div className="flex h-[calc(100dvh-4rem)] overflow-hidden bg-canvas text-slate-900">
 
             {/* LEFT PANEL: Conversation List */}
             <aside className={`
@@ -72,19 +72,16 @@ const Messages = () => {
                 {/* Sidebar Header */}
                 <div className="p-6 pb-4">
                     <div className="flex items-center justify-between mb-6">
-                        <h1 className="text-2xl font-bold tracking-tight text-slate-800">Messages</h1>
-                        <button className="p-2 hover:bg-slate-100 rounded-full transition-colors">
-                            <MoreVertical size={20} className="text-slate-500" />
-                        </button>
+                        <h1 className="text-2xl font-extrabold tracking-tight text-neutral-darkest">Messages</h1>
                     </div>
 
                     {/* Search Bar */}
                     <div className="relative group">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" size={18} />
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" size={18} />
                         <input
                             type="text"
                             placeholder="Search conversations..."
-                            className="w-full pl-10 pr-4 py-2.5 bg-slate-100 border-transparent border focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-50/50 rounded-xl outline-none transition-all text-sm"
+                            className="w-full pl-10 pr-4 py-2.5 bg-slate-100 border-transparent border focus:bg-white focus:border-primary focus:ring-4 focus:ring-primary/10 rounded-xl outline-none transition-all text-sm"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
@@ -96,7 +93,7 @@ const Messages = () => {
                     {loading ? (
                         <div className="flex items-center justify-center h-full">
                             <div className="text-center">
-                                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+                                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
                                 <p className="mt-4 text-gray-600">Loading conversations...</p>
                             </div>
                         </div>

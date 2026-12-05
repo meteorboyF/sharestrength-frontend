@@ -1,132 +1,124 @@
 import React, { useEffect, useState } from 'react';
-import api from '../services/api';
-import { Link } from 'react-router-dom';
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { 
-  Chart as ChartJS, 
-  CategoryScale, 
-  LinearScale, 
-  BarElement, 
-  Title, 
-  Tooltip, 
-  Legend, 
-  ArcElement 
-} from 'chart.js';
-
-// Register Chart.js components
-ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement);
+import { TrendingUp, Receipt, Award, CalendarCheck, Wallet, PieChart } from 'lucide-react';
+import api from '../services/api';
+import { PALETTE, barGradient, moneyAxis } from '../lib/charts';
+import { Button, Card, CardHeader, PageHeader, StatCard, EmptyState, Skeleton, money } from '../components/ui';
 
 const PaymentInsights = () => {
-  const [insights, setInsights] = useState({ monthly: { labels: [], values: [] }, helpers: [], tasks: [] });
+    const [insights, setInsights] = useState(null);
 
-  useEffect(() => {
-    api.get('/payments/insights')
-      .then(res => setInsights(res.data))
-      .catch(err => console.error('Failed to load insights', err));
-  }, []);
+    useEffect(() => {
+        api.get('/payments/insights')
+            .then(res => setInsights(res.data))
+            .catch(err => { console.error('Failed to load insights', err); setInsights({ monthly: { labels: [], values: [] }, helpers: [], tasks: [] }); });
+    }, []);
 
-  const MONTHLY_DATA = insights.monthly || { labels: [], values: [] };
-  const HELPER_DATA = insights.helpers || [];
-  const TASK_BREAKDOWN = insights.tasks || [];
-  
-  // Bar Chart Config
-  const barData = {
-    labels: MONTHLY_DATA.labels,
-    datasets: [{
-      label: 'Total Spent',
-      data: MONTHLY_DATA.values,
-      backgroundColor: '#6366f1', // Indigo-500
-      borderRadius: 4,
-    }]
-  };
+    if (!insights) {
+        return (
+            <>
+                <PageHeader eyebrow="Money" title="Spending insights" />
+                <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-28 rounded-2xl" />)}</div>
+                <Skeleton className="h-80 rounded-2xl" />
+            </>
+        );
+    }
 
-  const barOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: { y: { beginAtZero: true, ticks: { callback: (val) => '$' + val } } }
-  };
+    const monthly = insights.monthly || { labels: [], values: [] };
+    const helpers = insights.helpers || [];
+    const tasks = insights.tasks || [];
+    const total = helpers.reduce((s, h) => s + Number(h.amount), 0);
+    const avgTask = tasks.length ? tasks.reduce((s, t) => s + t.fee, 0) / tasks.length : 0;
+    const peakIdx = monthly.values.length ? monthly.values.indexOf(Math.max(...monthly.values)) : -1;
+    const last = monthly.values.at(-1) || 0;
+    const prev = monthly.values.at(-2) || 0;
+    const trend = prev ? Math.round(((last - prev) / prev) * 100) : null;
 
-  // Doughnut Config
-  const doughnutData = {
-    labels: HELPER_DATA.map(h => h.name),
-    datasets: [{
-      data: HELPER_DATA.map(h => h.amount),
-      backgroundColor: ['#4f46e5', '#818cf8', '#c7d2fe', '#10b981', '#f59e0b', '#ef4444'],
-      borderWidth: 0
-    }]
-  };
+    const barData = {
+        labels: monthly.labels,
+        datasets: [{ label: 'Spent', data: monthly.values, backgroundColor: barGradient, hoverBackgroundColor: '#5B21B6', borderRadius: 8, borderSkipped: false, maxBarThickness: 44 }],
+    };
+    const doughnutData = {
+        labels: helpers.map(h => h.name),
+        datasets: [{ data: helpers.map(h => h.amount), backgroundColor: PALETTE, borderWidth: 3, borderColor: '#fff', hoverOffset: 6 }],
+    };
 
-  return (
-    <div className="min-h-screen bg-neutral-light font-sans p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto space-y-8">
-        
-        {/* Header */}
-        <header className="animate-fade-in-up">
-            <Link to="/payment" className="text-primary hover:text-primary-dark text-sm font-semibold mb-2 inline-block">
-                &larr; Back to Payment History
-            </Link>
-            <h1 className="text-3xl font-extrabold text-neutral-darkest">Detailed Payment Analysis</h1>
-            <p className="mt-1 text-neutral-medium">In-depth look at your spending habits.</p>
-        </header>
+    return (
+        <>
+            <PageHeader eyebrow="Money" title="Spending insights" subtitle="Understand where your care budget goes, by month, HelpMate and task."
+                actions={<Button variant="secondary" icon={Receipt} to="/payment">All payments</Button>} />
 
-        {/* Monthly Bar Chart */}
-        <section className="bg-white p-6 rounded-xl border border-neutral-200 shadow-sm animate-fade-in-up" style={{animationDelay: '100ms'}}>
-            <h2 className="text-xl font-bold text-neutral-darkest mb-6">Monthly Spending</h2>
-            <div className="h-80 w-full">
-                <Bar data={barData} options={barOptions} />
-            </div>
-        </section>
-
-        {/* Split View: Helper Breakdown & Task Table */}
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-8">
-            
-            {/* Helper Breakdown (Doughnut) */}
-            <div className="lg:col-span-2 bg-white p-6 rounded-xl border border-neutral-200 shadow-sm animate-fade-in-up" style={{animationDelay: '200ms'}}>
-                <h2 className="text-xl font-bold text-neutral-darkest mb-6">Spending by Helper</h2>
-                <div className="h-56 w-56 mx-auto mb-6">
-                    <Doughnut data={doughnutData} options={{ cutout: '70%', plugins: { legend: { display: false } } }} />
-                </div>
-                <ul className="space-y-3">
-                    {HELPER_DATA.map((h, i) => (
-                        <li key={i} className="flex justify-between items-center text-sm border-b border-neutral-light last:border-0 pb-2 last:pb-0">
-                            <span className="font-medium text-neutral-dark">{h.name}</span>
-                            <span className="font-bold text-neutral-darkest">${h.amount.toFixed(2)}</span>
-                        </li>
-                    ))}
-                </ul>
+            <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard label="Total spent" value={money(total)} icon={Wallet} tone="violet" hint={`${tasks.length} paid tasks`} />
+                <StatCard label="Avg. per task" value={money(avgTask)} icon={Receipt} tone="blue" />
+                <StatCard label="Top HelpMate" value={helpers[0]?.name?.split(' ')[0] || '—'} icon={Award} tone="amber" hint={helpers[0] ? `${money(helpers[0].amount)} total` : ''} />
+                <StatCard label="This month" value={money(last)} icon={TrendingUp} tone="green"
+                    hint={trend == null ? 'First month' : `${trend >= 0 ? '▲' : '▼'} ${Math.abs(trend)}% vs last month`} />
             </div>
 
-            {/* Task Table */}
-            <div className="lg:col-span-3 bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden animate-fade-in-up" style={{animationDelay: '300ms'}}>
-                <div className="p-6 border-b border-neutral-100">
-                    <h2 className="text-xl font-bold text-neutral-darkest">Spending by Task</h2>
-                </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                        <thead className="bg-neutral-light text-neutral-medium">
-                            <tr>
-                                <th className="px-6 py-3 font-medium">Task</th>
-                                <th className="px-6 py-3 font-medium">Helper</th>
-                                <th className="px-6 py-3 font-medium text-right">Total Fee</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-neutral-100">
-                            {TASK_BREAKDOWN.map((t, i) => (
-                                <tr key={i} className="hover:bg-neutral-50">
-                                    <td className="px-6 py-4 font-bold text-neutral-darkest">{t.title}</td>
-                                    <td className="px-6 py-4 text-neutral-medium">{t.helper}</td>
-                                    <td className="px-6 py-4 font-mono text-neutral-dark text-right">${t.fee.toFixed(2)}</td>
+            <Card className="mb-6">
+                <CardHeader title="Monthly spending" subtitle={peakIdx >= 0 ? `Highest month: ${monthly.labels[peakIdx]} (${money(monthly.values[peakIdx])})` : undefined} icon={CalendarCheck} />
+                {monthly.values.length ? (
+                    <div className="h-72"><Bar data={barData} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${money(c.raw)}` } } }, scales: moneyAxis }} /></div>
+                ) : <EmptyState compact icon={CalendarCheck} title="No spending yet" />}
+            </Card>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+                <Card className="lg:col-span-2">
+                    <CardHeader title="By HelpMate" icon={PieChart} />
+                    {helpers.length ? (
+                        <>
+                            <div className="relative mx-auto mb-6 h-52 w-52">
+                                <Doughnut data={doughnutData} options={{ cutout: '72%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${money(c.raw)}` } } } }} />
+                                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                                    <span className="text-xs text-neutral-medium">Total</span>
+                                    <span className="text-xl font-extrabold text-neutral-darkest">{money(total)}</span>
+                                </div>
+                            </div>
+                            <ul className="space-y-3">
+                                {helpers.map((h, i) => {
+                                    const pct = total ? Math.round((h.amount / total) * 100) : 0;
+                                    return (
+                                        <li key={h.name}>
+                                            <div className="mb-1 flex items-center justify-between text-sm">
+                                                <span className="flex items-center gap-2 font-medium text-neutral-dark"><span className="h-2.5 w-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />{h.name}</span>
+                                                <span className="font-semibold text-neutral-darkest">{money(h.amount)} <span className="font-normal text-neutral-medium">· {pct}%</span></span>
+                                            </div>
+                                            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: PALETTE[i % PALETTE.length] }} /></div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </>
+                    ) : <EmptyState compact icon={PieChart} title="No data yet" />}
+                </Card>
+
+                <Card padded={false} className="overflow-hidden lg:col-span-3">
+                    <div className="p-5 sm:p-6"><CardHeader className="!mb-0" title="Recent paid tasks" subtitle="Your 20 most recent payments" icon={Receipt} /></div>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead className="bg-slate-50/80 text-xs uppercase tracking-wider text-neutral-medium">
+                                <tr>
+                                    <th scope="col" className="px-5 py-3 font-semibold">Task</th>
+                                    <th scope="col" className="px-5 py-3 font-semibold">HelpMate</th>
+                                    <th scope="col" className="px-5 py-3 text-right font-semibold">Fee</th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {tasks.map((t, i) => (
+                                    <tr key={i} className="hover:bg-slate-50/60">
+                                        <td className="px-5 py-3.5"><p className="font-semibold text-neutral-darkest">{t.title}</p><p className="text-xs text-neutral-medium">{new Date(t.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p></td>
+                                        <td className="px-5 py-3.5 text-neutral-dark">{t.helper}</td>
+                                        <td className="px-5 py-3.5 text-right font-bold tabular-nums text-neutral-darkest">{money(t.fee)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </Card>
             </div>
-        </div>
-      </div>
-    </div>
-  );
+        </>
+    );
 };
 
 export default PaymentInsights;

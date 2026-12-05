@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Home, Paperclip, Smile, Send, ChevronLeft } from 'lucide-react';
+import { Send, ChevronLeft, MessagesSquare, ShieldCheck, UserCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Avatar } from './ui';
 import MessageBubble from './MessageBubble';
 import { getConversation, sendMessage, markConversationAsRead } from '../services/api';
-import { useNavigate } from 'react-router-dom';
-import authService from '../services/authService';
 
 const ChatWindow = ({ conversationId, currentUserId, currentUserType, onBack }) => {
-    const navigate = useNavigate();
     const [messages, setMessages] = useState([]);
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
@@ -95,116 +94,120 @@ const ChatWindow = ({ conversationId, currentUserId, currentUserType, onBack }) 
 
     if (!conversationId) {
         return (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 bg-slate-50 text-center">
-                <div className="w-24 h-24 bg-white rounded-3xl shadow-xl flex items-center justify-center mb-6 animate-bounce">
-                    <Send size={40} className="text-blue-500 -rotate-12" />
+            <div className="flex flex-1 flex-col items-center justify-center bg-canvas p-8 text-center">
+                <div className="mb-6 flex h-20 w-20 items-center justify-center rounded-3xl bg-white shadow-lift">
+                    <MessagesSquare size={36} className="text-primary" />
                 </div>
-                <h3 className="text-xl font-bold text-slate-800">Your Secure Messenger</h3>
-                <p className="text-slate-500 mt-2 max-w-sm leading-relaxed">
-                    Select a conversation to start messaging. All conversations are end-to-end encrypted for your safety.
+                <h3 className="text-xl font-bold text-neutral-darkest">Your messages</h3>
+                <p className="mt-2 max-w-sm leading-relaxed text-neutral-medium">
+                    Pick a conversation to coordinate tasks, share details and stay in touch with your {currentUserType === 'helper' ? 'clients' : 'HelpMates'}.
                 </p>
+                <p className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-neutral-medium shadow-soft"><ShieldCheck size={14} className="text-emerald-600" />Only you and the other person can see these chats</p>
             </div>
         );
     }
 
     if (loading) {
         return (
-            <div className="flex items-center justify-center h-full">
-                <div className="text-center">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-                    <p className="mt-4 text-slate-600">Loading messages...</p>
+            <div className="flex h-full flex-col">
+                <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+                    <div className="h-10 w-10 animate-pulse rounded-full bg-slate-100" />
+                    <div className="h-4 w-32 animate-pulse rounded bg-slate-100" />
+                </div>
+                <div className="flex-1 space-y-4 p-6">
+                    {[60, 40, 70, 50].map((w, i) => (
+                        <div key={i} className={`flex ${i % 2 ? 'justify-end' : ''}`}><div className="h-12 animate-pulse rounded-2xl bg-slate-100" style={{ width: `${w}%` }} /></div>
+                    ))}
                 </div>
             </div>
         );
     }
 
+    const other = conversation?.other_user || {};
+    const profileLink = other.id ? (other.role === 'helpmate' || other.account_type === 'helpmate' || other.role === 'caregiver' ? `/profile/helpmate/${other.id}` : `/user/${other.id}`) : null;
+    const QUICK = currentUserType === 'helper'
+        ? ['On my way! 🚶', 'I have arrived.', 'Running about 10 minutes late, sorry!', 'All done, thank you!']
+        : ['Thank you so much! 🙏', 'What time can you arrive?', 'Can we reschedule?', 'Please call me when you arrive.'];
+
+    const dayLabel = (iso) => {
+        const d = new Date(iso);
+        const today = new Date();
+        const y = new Date(); y.setDate(today.getDate() - 1);
+        if (d.toDateString() === today.toDateString()) return 'Today';
+        if (d.toDateString() === y.toDateString()) return 'Yesterday';
+        return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    };
+
     return (
-        <div className="flex flex-col h-full bg-white">
-            {/* Chat Header */}
+        <div className="flex h-full flex-col bg-white">
             {conversation && (
-                <header className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-white/80 backdrop-blur-md sticky top-0 z-10">
-                    <div className="flex items-center gap-4">
-                        <button
-                            onClick={onBack}
-                            className="md:hidden p-2 hover:bg-slate-100 rounded-lg transition-colors"
-                        >
+                <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-100 bg-white/90 px-4 py-3 backdrop-blur-md sm:px-6">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <button onClick={onBack} className="rounded-lg p-2 hover:bg-slate-100 md:hidden" aria-label="Back to conversations">
                             <ChevronLeft size={20} />
                         </button>
                         <div className="relative">
-                            {conversation.other_user.profile_photo ? (
-                                <img
-                                    src={conversation.other_user.profile_photo}
-                                    className="w-10 h-10 rounded-full object-cover"
-                                    alt={conversation.other_user.name}
-                                />
-                            ) : (
-                                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-semibold text-sm">
-                                    {conversation.other_user.name?.charAt(0)}
-                                </div>
-                            )}
-                            {/* Online indicator */}
-                            <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-400 border-2 border-white rounded-full" />
+                            <Avatar src={other.profile_photo} name={other.name} />
+                            <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-400" />
                         </div>
-                        <div>
-                            <h2 className="font-bold text-slate-800 leading-tight">{conversation.other_user.name}</h2>
-                            <p className="text-xs text-slate-400 font-medium capitalize">{conversation.other_user.role}</p>
+                        <div className="min-w-0">
+                            <h2 className="truncate font-bold leading-tight text-neutral-darkest">{other.name}</h2>
+                            <p className="text-xs font-medium text-neutral-medium">{other.role === 'caregiver' || other.role === 'helpmate' ? 'HelpMate' : other.role === 'pwd' || other.role === 'user' ? 'Member' : (other.role || '')}{conversation.task?.title ? ` · ${conversation.task.title}` : ''}</p>
                         </div>
                     </div>
-
-                    <button
-                        onClick={() => navigate(authService.homePath())}
-                        className="flex items-center gap-2 px-4 py-2 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all font-medium"
-                        title="Back to Dashboard"
-                    >
-                        <Home size={18} />
-                        <span>Return to Home</span>
-                    </button>
+                    {profileLink && (
+                        <Link to={profileLink} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-neutral-dark transition hover:bg-primary-50 hover:text-primary">
+                            <UserCircle size={18} /><span className="hidden sm:inline">View profile</span>
+                        </Link>
+                    )}
                 </header>
             )}
 
-            {/* Messages Area */}
-            <div
-                ref={scrollRef}
-                className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50"
-            >
+            <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto bg-canvas/60 p-4 sm:p-6" aria-live="polite">
                 {messages.length === 0 ? (
-                    <div className="flex items-center justify-center h-full">
-                        <p className="text-slate-500">No messages yet. Start the conversation!</p>
+                    <div className="flex h-full flex-col items-center justify-center text-center">
+                        <Avatar src={other.profile_photo} name={other.name} size="lg" />
+                        <p className="mt-3 font-semibold text-neutral-darkest">Say hello to {other.name?.split(' ')[0]}</p>
+                        <p className="text-sm text-neutral-medium">Try one of the quick replies below.</p>
                     </div>
                 ) : (
                     <>
-                        {messages.map((message) => (
-                            <MessageBubble
-                                key={message.id}
-                                message={message}
-                                isOwnMessage={parseInt(message.sender_id) === parseInt(currentUserId) && message.sender_type === currentUserType}
-                            />
-                        ))}
+                        {messages.map((message, i) => {
+                            const showDay = i === 0 || new Date(message.created_at).toDateString() !== new Date(messages[i - 1].created_at).toDateString();
+                            return (
+                                <React.Fragment key={message.id}>
+                                    {showDay && (
+                                        <div className="flex items-center gap-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                            <span className="h-px flex-1 bg-slate-200" />{dayLabel(message.created_at)}<span className="h-px flex-1 bg-slate-200" />
+                                        </div>
+                                    )}
+                                    <MessageBubble message={message} isOwnMessage={parseInt(message.sender_id) === parseInt(currentUserId) && message.sender_type === currentUserType} />
+                                </React.Fragment>
+                            );
+                        })}
                         <div ref={messagesEndRef} />
                     </>
                 )}
             </div>
 
-            {/* Input Area */}
-            <footer className="p-4 bg-white border-t border-slate-100">
-                <form
-                    onSubmit={handleSendMessage}
-                    className="max-w-4xl mx-auto flex items-end gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-2 focus-within:ring-2 focus-within:ring-blue-100 focus-within:border-blue-300 transition-all"
-                >
-                    <div className="flex items-center gap-1">
-                        <button type="button" className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-all">
-                            <Paperclip size={20} />
+            <footer className="border-t border-slate-100 bg-white p-3 sm:p-4">
+                <div className="mx-auto mb-2 flex max-w-4xl gap-2 overflow-x-auto pb-1">
+                    {QUICK.map(q => (
+                        <button key={q} type="button" onClick={() => { setNewMessage(q); textareaRef.current?.focus(); }}
+                            className="flex-shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-dark transition hover:border-primary-200 hover:bg-primary-50 hover:text-primary">
+                            {q}
                         </button>
-                        <button type="button" className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-all">
-                            <Smile size={20} />
-                        </button>
-                    </div>
-
+                    ))}
+                </div>
+                <form onSubmit={handleSendMessage}
+                    className="mx-auto flex max-w-4xl items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-2 transition-all focus-within:border-primary-200 focus-within:bg-white focus-within:ring-4 focus-within:ring-primary/10">
+                    <label htmlFor="chat-input" className="sr-only">Message</label>
                     <textarea
+                        id="chat-input"
                         ref={textareaRef}
                         rows="1"
-                        placeholder="Type a message..."
-                        className="flex-1 bg-transparent border-none outline-none text-sm py-2 px-1 resize-none max-h-32 min-h-[40px]"
+                        placeholder={`Message ${other.name?.split(' ')[0] || ''}…`}
+                        className="max-h-32 min-h-[40px] flex-1 resize-none border-none bg-transparent px-2 py-2 text-sm outline-none"
                         value={newMessage}
                         onChange={(e) => setNewMessage(e.target.value)}
                         onKeyDown={(e) => {
@@ -215,20 +218,12 @@ const ChatWindow = ({ conversationId, currentUserId, currentUserType, onBack }) 
                         }}
                         disabled={sending}
                     />
-
-                    <button
-                        type="submit"
-                        disabled={!newMessage.trim() || sending}
-                        className={`
-                            p-3 rounded-xl transition-all shadow-md active:scale-95
-                            ${newMessage.trim() && !sending
-                                ? 'bg-blue-600 text-white shadow-blue-200 hover:bg-blue-700'
-                                : 'bg-slate-200 text-slate-400 cursor-not-allowed'}
-                        `}
-                    >
+                    <button type="submit" disabled={!newMessage.trim() || sending} aria-label="Send message"
+                        className={`rounded-xl p-3 transition-all active:scale-95 ${newMessage.trim() && !sending ? 'bg-primary text-white shadow-glow hover:bg-primary-dark' : 'cursor-not-allowed bg-slate-200 text-slate-400'}`}>
                         <Send size={18} />
                     </button>
                 </form>
+                <p className="mx-auto mt-1.5 hidden max-w-4xl px-1 text-[11px] text-slate-400 sm:block">Enter to send · Shift + Enter for a new line</p>
             </footer>
         </div>
     );

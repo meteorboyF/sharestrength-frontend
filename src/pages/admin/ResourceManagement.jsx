@@ -1,25 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Upload, Trash2, Search, Video, Music, FileText, FolderOpen, CloudUpload, X } from 'lucide-react';
 import api from '../../services/api';
-import { ArrowLeft, Upload, File, Trash2, Search } from 'lucide-react';
+import { Button, Card, CardHeader, PageHeader, Badge, EmptyState, Skeleton, Field, inputCls, notify, confirmDialog } from '../../components/ui';
+
+const TYPE = {
+    video: { icon: Video, tone: 'violet', cls: 'bg-primary-50 text-primary' },
+    audio: { icon: Music, tone: 'cyan', cls: 'bg-cyan-50 text-cyan-700' },
+    tutorial: { icon: FileText, tone: 'amber', cls: 'bg-amber-50 text-amber-700' },
+};
 
 const ResourceManagement = () => {
-    const navigate = useNavigate();
     const [resources, setResources] = useState([]);
     const [loading, setLoading] = useState(true);
     const [uploading, setUploading] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
-
+    const [dragOver, setDragOver] = useState(false);
     const [formData, setFormData] = useState({ title: '', description: '', file: null });
-
-    useEffect(() => {
-        fetchResources();
-    }, [searchTerm]);
+    const fileRef = useRef(null);
 
     const fetchResources = async () => {
         try {
-            const params = {};
-            if (searchTerm) params.search = searchTerm;
+            const params = searchTerm ? { search: searchTerm } : {};
             const response = await api.get('/admin/resources', { params });
             setResources(response.data.data || response.data);
         } catch (error) {
@@ -29,144 +30,122 @@ const ResourceManagement = () => {
         }
     };
 
+    useEffect(() => {
+        const id = setTimeout(fetchResources, 200);
+        return () => clearTimeout(id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [searchTerm]);
+
+    const pickFile = (file) => {
+        if (!file) return;
+        setFormData(f => ({ ...f, file, title: f.title || file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') }));
+    };
+
     const handleUpload = async (e) => {
         e.preventDefault();
-        if (!formData.file || !formData.title) return alert('Please fill all fields');
-
+        if (!formData.file || !formData.title) return notify.error('Please choose a file and enter a title.');
         setUploading(true);
         try {
             const data = new FormData();
             data.append('file', formData.file);
             data.append('title', formData.title);
             data.append('description', formData.description);
-
-            await api.post('/admin/resources/upload', data, {
-                headers: { 'Content-Type': 'multipart/form-data' }
-            });
-
-            alert('Resource uploaded successfully');
+            await api.post('/admin/resources/upload', data, { headers: { 'Content-Type': 'multipart/form-data' } });
+            notify.success(`“${formData.title}” published to the resource library.`);
             setFormData({ title: '', description: '', file: null });
+            if (fileRef.current) fileRef.current.value = '';
             fetchResources();
-        } catch (error) {
-            alert('Upload failed');
+        } catch {
+            notify.error('Upload failed.');
         } finally {
             setUploading(false);
         }
     };
 
-    const handleDelete = async (resourceId) => {
-        if (!confirm('Delete this resource?')) return;
+    const handleDelete = async (r) => {
+        const ok = await confirmDialog({ title: `Delete “${r.title}”?`, message: 'It will be removed from the resource library for everyone.', confirmLabel: 'Delete', tone: 'danger' });
+        if (!ok) return;
         try {
-            await api.delete(`/admin/resources/${resourceId}/delete`);
-            alert('Resource deleted');
+            await api.delete(`/admin/resources/${r.id}/delete`);
+            notify.success('Resource deleted.');
             fetchResources();
-        } catch (error) {
-            alert('Delete failed');
+        } catch {
+            notify.error('Delete failed.');
         }
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 pb-12">
-            <header className="bg-white shadow-sm border-b">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-                    <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-slate-600 hover:text-primary">
-                        <ArrowLeft size={20} />
-                        Back
-                    </button>
-                    <div className="flex items-center gap-2">
-                        <File className="text-blue-600" size={24} />
-                        <h1 className="text-xl font-bold">Resource Management</h1>
-                    </div>
-                    <div className="w-16"></div>
-                </div>
-            </header>
-
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                {/* Upload Form */}
-                <div className="bg-white rounded-xl p-6 shadow-sm border mb-6">
-                    <h2 className="text-lg font-bold mb-4">Upload New Resource</h2>
+        <>
+            <PageHeader eyebrow="Administration" title="Resources" subtitle="Publish accessible learning material: sign-language videos, audiobooks and guides." />
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <Card className="h-fit lg:sticky lg:top-24">
+                    <CardHeader title="Upload a resource" icon={Upload} />
                     <form onSubmit={handleUpload} className="space-y-4">
-                        <div>
-                            <label className="block text-sm font-medium mb-2">Title</label>
-                            <input type="text" value={formData.title}
-                                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                                className="w-full px-4 py-2 border rounded-lg" required />
+                        <div
+                            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                            onDragLeave={() => setDragOver(false)}
+                            onDrop={(e) => { e.preventDefault(); setDragOver(false); pickFile(e.dataTransfer.files?.[0]); }}
+                            onClick={() => fileRef.current?.click()}
+                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
+                            role="button" tabIndex={0} aria-label="Choose a file to upload"
+                            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-8 text-center transition ${dragOver ? 'border-primary bg-primary-50' : 'border-slate-200 hover:border-primary-200 hover:bg-slate-50'}`}>
+                            <CloudUpload size={28} className="text-primary" />
+                            {formData.file ? (
+                                <div className="mt-2 flex items-center gap-2 text-sm">
+                                    <span className="max-w-[180px] truncate font-semibold text-neutral-darkest">{formData.file.name}</span>
+                                    <button type="button" onClick={(e) => { e.stopPropagation(); setFormData(f => ({ ...f, file: null })); if (fileRef.current) fileRef.current.value = ''; }} className="rounded p-0.5 text-slate-400 hover:text-red-600" aria-label="Remove file"><X size={14} /></button>
+                                </div>
+                            ) : (
+                                <>
+                                    <p className="mt-2 text-sm font-semibold text-neutral-darkest">Drop a file or click to browse</p>
+                                    <p className="text-xs text-neutral-medium">Video, audio, image or PDF</p>
+                                </>
+                            )}
+                            <input ref={fileRef} type="file" className="sr-only" accept="video/*,audio/*,image/*,.pdf" onChange={(e) => pickFile(e.target.files?.[0])} />
                         </div>
-                        <div>
-                            <label className="block text-sm font-medium mb-2">Description</label>
-                            <textarea value={formData.description}
-                                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                                className="w-full px-4 py-2 border rounded-lg" rows="3" />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium mb-2">File (PDF, DOC, Images max 10MB)</label>
-                            <input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif"
-                                onChange={(e) => setFormData({ ...formData, file: e.target.files[0] })}
-                                className="w-full px-4 py-2 border rounded-lg" required />
-                        </div>
-                        <button type="submit" disabled={uploading}
-                            className="flex items-center gap-2 px-6 py-2 bg-primary text-white rounded-lg hover:bg-primary-dark disabled:opacity-50">
-                            <Upload size={18} />
-                            {uploading ? 'Uploading...' : 'Upload Resource'}
-                        </button>
+                        <Field label="Title" htmlFor="r-title" required>
+                            <input id="r-title" className={inputCls} value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} required />
+                        </Field>
+                        <Field label="Description" htmlFor="r-desc">
+                            <textarea id="r-desc" rows="3" className={inputCls} value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} />
+                        </Field>
+                        <Button type="submit" icon={Upload} loading={uploading} className="w-full">Publish resource</Button>
                     </form>
-                </div>
+                </Card>
 
-                {/* Search */}
-                <div className="bg-white rounded-xl p-6 shadow-sm border mb-6">
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" size={20} />
-                        <input type="text" placeholder="Search resources..." value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-10 pr-4 py-2 border rounded-lg" />
+                <div className="lg:col-span-2">
+                    <div className="relative mb-4">
+                        <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input type="search" aria-label="Search resources" placeholder="Search resources…" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className={`${inputCls} pl-10`} />
                     </div>
-                </div>
-
-                {/* Resources List */}
-                <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
                     {loading ? (
-                        <div className="flex justify-center items-center py-12">
-                            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-                        </div>
+                        <div className="space-y-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div>
+                    ) : resources.length === 0 ? (
+                        <EmptyState icon={FolderOpen} title="No resources yet" description="Upload your first resource using the form." />
                     ) : (
-                        <table className="w-full">
-                            <thead className="bg-slate-50">
-                                <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">ID</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Title</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Description</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">File Type</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Size</th>
-                                    <th className="px-6 py-3 text-left text-xs font-bold text-slate-700 uppercase">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y">
-                                {resources.length === 0 ? (
-                                    <tr><td colSpan="6" className="px-6 py-12 text-center text-slate-500">No resources found</td></tr>
-                                ) : (
-                                    resources.map((resource) => (
-                                        <tr key={resource.id} className="hover:bg-slate-50">
-                                            <td className="px-6 py-4 text-sm">{resource.id}</td>
-                                            <td className="px-6 py-4 text-sm font-medium">{resource.title}</td>
-                                            <td className="px-6 py-4 text-sm text-slate-600 max-w-xs truncate">{resource.description || 'N/A'}</td>
-                                            <td className="px-6 py-4 text-sm uppercase">{resource.file_type || 'N/A'}</td>
-                                            <td className="px-6 py-4 text-sm">{resource.file_size ? `${(resource.file_size / 1024).toFixed(2)} KB` : 'N/A'}</td>
-                                            <td className="px-6 py-4">
-                                                <button onClick={() => handleDelete(resource.id)}
-                                                    className="flex items-center gap-1 px-3 py-1 bg-red-50 text-red-700 rounded-lg hover:bg-red-100 text-xs font-medium">
-                                                    <Trash2 size={14} />
-                                                    Delete
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
+                        <ul className="space-y-3">
+                            {resources.map(r => {
+                                const t = TYPE[r.category] || TYPE.tutorial;
+                                return (
+                                    <li key={r.id}>
+                                        <Card className="flex items-center gap-4 !p-4">
+                                            <span className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl ${t.cls}`}><t.icon size={22} /></span>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-2"><p className="truncate font-semibold text-neutral-darkest">{r.title}</p><Badge tone={t.tone}>{r.category}</Badge></div>
+                                                <p className="truncate text-sm text-neutral-medium">{r.description || 'No description'}</p>
+                                                <p className="text-xs text-slate-400">{r.file_size && r.file_size !== '—' ? `${r.file_size} · ` : ''}{r.created_at && new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                                            </div>
+                                            {r.url && <Button size="xs" variant="secondary" as="a" href={r.url} target="_blank" rel="noreferrer">Open</Button>}
+                                            <Button size="xs" variant="ghost" icon={Trash2} className="text-red-600 hover:bg-red-50" onClick={() => handleDelete(r)} aria-label={`Delete ${r.title}`} />
+                                        </Card>
+                                    </li>
+                                );
+                            })}
+                        </ul>
                     )}
                 </div>
-            </main>
-        </div>
+            </div>
+        </>
     );
 };
 
