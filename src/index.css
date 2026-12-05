@@ -1,0 +1,194 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ========================================
+   ACCESSIBILITY: Font Size & High Contrast
+   ======================================== */
+
+:root {
+  --font-scale: 1;
+
+  /* Default theme colors */
+  --color-bg: #ffffff;
+  --color-bg-secondary: #F9FAFB;
+  --color-text: #111827;
+  --color-text-secondary: #374151;
+  --color-text-muted: #6B7280;
+  --color-border: #E5E7EB;
+  --color-primary: #6D28D9;
+  --color-primary-light: #8B5CF6;
+  --color-secondary: #10B981;
+}
+
+/* Font Size Scales */
+:root.font-small { --font-scale: 0.85; }
+:root.font-medium { --font-scale: 1; }
+:root.font-large { --font-scale: 1.15; }
+:root.font-x-large { --font-scale: 1.3; }
+
+/* High Contrast Mode */
+:root.high-contrast {
+  --color-bg: #000000;
+  --color-bg-secondary: #1a1a1a;
+  --color-text: #ffffff;
+  --color-text-secondary: #f0f0f0;
+  --color-text-muted: #d0d0d0;
+  --color-border: #ffffff;
+  --color-primary: #a78bfa;
+  --color-primary-light: #c4b5fd;
+  --color-secondary: #34d399;
+}
+
+/* Apply font scaling globally */
+html {
+  font-size: calc(16px * var(--font-scale));
+}
+
+/* High contrast utility classes */
+.high-contrast body,
+:root.high-contrast body {
+  background-color: var(--color-bg) !important;
+  color: var(--color-text) !important;
+}
+
+:root.high-contrast .bg-white,
+:root.high-contrast .bg-neutral-light,
+:root.high-contrast .bg-gray-50,
+:root.high-contrast .bg-gray-100 {
+  background-color: var(--color-bg) !important;
+}
+
+:root.high-contrast .bg-neutral,
+:root.high-contrast .bg-gray-200 {
+  background-color: var(--color-bg-secondary) !important;
+}
+
+:root.high-contrast .text-gray-500,
+:root.high-contrast .text-gray-600,
+:root.high-contrast .text-neutral-medium {
+  color: var(--color-text-muted) !important;
+}
+
+:root.high-contrast .text-gray-700,
+:root.high-contrast .text-gray-800,
+:root.high-contrast .text-gray-900,
+:root.high-contrast .text-neutral-dark,
+:root.high-contrast .text-neutral-darkest {
+  color: var(--color-text) !important;
+}
+
+:root.high-contrast .border-gray-200,
+:root.high-contrast .border-gray-300 {
+  border-color: var(--color-border) !important;
+}
+
+:root.high-contrast .bg-primary {
+  background-color: var(--color-primary) !important;
+}
+
+:root.high-contrast .text-primary {
+  color: var(--color-primary) !important;
+}
+
+:root.high-contrast .bg-secondary {
+  background-color: var(--color-secondary) !important;
+}
+
+:root.high-contrast input,
+:root.high-contrast textarea,
+:root.high-contrast select {
+  background-color: var(--color-bg-secondary) !important;
+  color: var(--color-text) !important;
+  border-color: var(--color-border) !important;
+}
+
+:root.high-contrast .shadow-md,
+:root.high-contrast .shadow-lg,
+:root.high-contrast .shadow-xl {
+  box-shadow: 0 0 0 2px var(--color-border) !important;
+}
+
+/* ========================================
+   END ACCESSIBILITY
+   ======================================== */
+
+/* Your Custom Glassmorphism & Animations */
+.glassmorphism-header {
+    background-color: rgba(255, 255, 255, 0.7);
+    backdrop-filter: saturate(180%) blur(20px);
+}
+
+.test-button.clicked {
+    background-color: #10B981 !important;
+    color: white !important;
+    transform: scale(1.05);
+}
+
+/* Animation Utilities */
+.will-animate {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: all 0.6s ease-out;
+}
+
+.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+/* ========================================
+   Shared animations
+   ======================================== */
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in-up {
+  animation: fade-in-up 0.5s ease-out both;
+}
+
+@keyframes pulse-slow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
+  50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+}
+.animate-pulse-slow {
+  animation: pulse-slow 2.2s ease-in-out infinite;
+}
+
+@keyframes gradient-animation {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+.animated-gradient-bg {
+  background: linear-gradient(-45deg, #a78bfa, #c4b5fd, #6d28d9, #9333ea);
+  background-size: 400% 400%;
+  animation: gradient-animation 15s ease infinite;
+}
+
+@keyframes blob-movement {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; }
+  25% { transform: translateY(-25px) rotate(20deg) scale(1.05); border-radius: 40% 60% 70% 30% / 30% 70% 40% 60%; }
+  50% { transform: translateY(25px) rotate(-20deg) scale(0.95); border-radius: 70% 30% 40% 60% / 70% 40% 60% 30%; }
+  75% { transform: translateY(-15px) rotate(10deg) scale(1.02); border-radius: 30% 70% 60% 40% / 40% 60% 30% 70%; }
+}
+.animated-blob-1 { animation: blob-movement 25s ease-in-out infinite alternate; }
+.animated-blob-2 { animation: blob-movement 30s reverse ease-in-out infinite alternate; }
+
+/* Respect users who prefer reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Visible keyboard focus everywhere */
+:focus-visible {
+  outline: 3px solid #8B5CF6;
+  outline-offset: 2px;
+}
+
+html { scroll-behavior: smooth; }
