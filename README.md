@@ -4,6 +4,7 @@
 
 This repository contains the standalone **React frontend**. It runs fully in the browser in **demo mode** (no backend needed), and can be pointed at the Laravel API from [ShareStrength-SL](https://github.com/meteorboyF/ShareStrength-SL) for production.
 
+- 🌐 Live demo: **https://sharestrength.vercel.app**
 - 📚 Project documentation: [Sharestrength_Docs](https://github.com/meteorboyF/Sharestrength_Docs)
 
 ---
